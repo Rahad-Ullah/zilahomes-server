@@ -15,7 +15,6 @@ import { sendNotifications } from '../../../helpers/notificationHelper';
 import { NotificationType } from '../notification/notification.constant';
 import { Types } from 'mongoose';
 import { Transaction } from '../transaction/transaction.model';
-import { VerificationStatus } from '../user/user.constant';
 
 // -------------- create reservation --------------
 const createReservation = async (
@@ -27,10 +26,6 @@ const createReservation = async (
   );
   if (!customer) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Customer not found');
-  }
-  // check if the customer is kyc verified
-  if (customer.verification?.status !== VerificationStatus.Verified) {
-    throw new ApiError(StatusCodes.FORBIDDEN, 'Please verify your KYC first');
   }
 
   // check if accommodation is available
