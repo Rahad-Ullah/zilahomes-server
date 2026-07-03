@@ -51,7 +51,7 @@ const createReservation = async (
   );
   const pricePerUnit = property.price;
   const subtotal = units * pricePerUnit;
-  const serviceFee = subtotal * 0.1;
+  const serviceFee = subtotal * 0;
   const total = subtotal + serviceFee;
 
   // create reservation
