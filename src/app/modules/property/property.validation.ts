@@ -207,13 +207,10 @@ const updateStatusSchema = z.object({
     .strict(),
   body: z.object({
     status: z.nativeEnum(PropertyStatus).optional(),
-    isVerified: z
-      .boolean()
-      .optional(),
     isFeatured: z
       .boolean()
       .optional(),
-  }),
+  }).strict(),
 });
 
 // delete property

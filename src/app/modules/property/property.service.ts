@@ -23,22 +23,34 @@ const updateAccommodation = async (id: string, payload: IProperty): Promise<IPro
     throw new ApiError(StatusCodes.NOT_FOUND, 'Property not found');
   }
 
-  // unlink old images and video if new images and video are uploaded
-  if (payload.images && payload.images.length > 0 && existingProperty.images?.length > 0) {
-    existingProperty.images.forEach((image: string) => {
-      unlinkFile(image);
-    });
-  }
-  if (payload.videoUrl && existingProperty.videoUrl) {
-    unlinkFile(existingProperty.videoUrl);
-  }
   const result = await Property.findByIdAndUpdate(id, payload, { new: true });
+
+  if (result) {
+    // unlink old images and video if new images and video are uploaded
+    if (
+      payload.images &&
+      payload.images.length > 0 &&
+      existingProperty.images?.length > 0
+    ) {
+      existingProperty.images.forEach((image: string) => {
+        unlinkFile(image);
+      });
+    }
+    if (payload.videoUrl && existingProperty.videoUrl) {
+      unlinkFile(existingProperty.videoUrl);
+    }
+  }
 
   return result;
 };
 
 // ------------- create listing --------------
 const createListing = async (payload: IProperty & IListing) => {
+  // set property verification and status
+  payload.isVerified = true;
+  payload.verifiedAt = new Date();
+  payload.status = PropertyStatus.Active;
+
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -50,11 +62,6 @@ const createListing = async (payload: IProperty & IListing) => {
 
     // attach property id to listing
     payload.property = property[0]._id;
-
-    // set property verification status
-    payload.isVerified = true;
-    payload.verifiedAt = new Date();
-    payload.status = PropertyStatus.Active;
 
     // create listing
     const listing = await Listing.create([payload], { session });
@@ -115,11 +122,11 @@ const updateListing = async (propertyId: string, payload: IProperty & IListing) 
 
 // ------------- update status --------------
 const updateStatus = async (propertyId: string, payload: Partial<IProperty>) => {
-  if(payload.isVerified){
+  if (payload.status === PropertyStatus.Active) {
+    payload.isVerified = true;
     payload.verifiedAt = new Date();
-  } else {
-    payload.verifiedAt = undefined;
   }
+  
   const property = await Property.findByIdAndUpdate(propertyId, payload, { new: true });
   if (!property) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');

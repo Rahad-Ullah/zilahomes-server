@@ -18,11 +18,11 @@ export interface IProperty {
     state: string;
     postalCode: string;
     country: string;
-  }
+  };
   location: {
     type: string;
     coordinates: [number, number];
-  }
+  };
   amenities: string[];
   images: string[];
   videoUrl: string;
@@ -30,12 +30,11 @@ export interface IProperty {
   averageRating: number;
   isFeatured: boolean;
   isVerified: boolean;
-  verifiedAt: Date;
+  verifiedAt: Date | null;
   status: PropertyStatus;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
-
 };
 
 export type PropertyModel = Model<IProperty>;

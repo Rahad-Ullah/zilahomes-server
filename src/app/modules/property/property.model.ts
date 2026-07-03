@@ -117,7 +117,7 @@ const propertySchema = new Schema<IProperty, PropertyModel>(
     status: {
       type: String,
       enum: Object.values(PropertyStatus),
-      default: PropertyStatus.Active,
+      default: PropertyStatus.Draft,
     },
     isDeleted: {
       type: Boolean,
