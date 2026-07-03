@@ -9,9 +9,20 @@ import { Listing } from '../listing/listing.model';
 import QueryBuilder from '../../builder/QueryBuilder';
 import { Wishlist } from '../wishlist/wishlist.model';
 import { PropertyStatus } from './property.constants';
+import { User } from '../user/user.model';
+import { VerificationStatus } from '../user/user.constant';
 
 // ------------- create accommodation -------------
 const createAccommodation = async (payload: IProperty): Promise<IProperty> => {
+  // check host kyc status
+  const host = await User.findById(payload.provider).select('verification');
+  if (!host) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Host not found');
+  }
+  if (host.verification?.status !== VerificationStatus.Verified) {
+    throw new ApiError(StatusCodes.UNAUTHORIZED, 'Please verify your kyc identity first');
+  }
+  
   const result = await Property.create(payload);
   return result;
 };
