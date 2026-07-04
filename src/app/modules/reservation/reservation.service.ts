@@ -4,7 +4,10 @@ import { Property } from '../property/property.model';
 import { IReservation } from './reservation.interface';
 import { Reservation } from './reservation.model';
 import QueryBuilder from '../../builder/QueryBuilder';
-import { PropertyCategory } from '../property/property.constants';
+import {
+  PropertyCategory,
+  PropertyStatus,
+} from '../property/property.constants';
 import { User } from '../user/user.model';
 import { TransactionServices } from '../transaction/transaction.service';
 import {
@@ -40,6 +43,12 @@ const createReservation = async (
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
       'Property is not an accommodation',
+    );
+  }
+  if (property.status !== PropertyStatus.Active) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Property is not available at the moment',
     );
   }
 
