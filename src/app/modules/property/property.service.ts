@@ -143,20 +143,31 @@ const updateStatus = async (
     payload.verifiedAt = new Date();
   }
 
-  // check if property is owned by user
-  const existingProperty =
-    await Property.findById(propertyId).select('provider isDeleted');
+  // check if property is valid
+  const existingProperty = await Property.findOne({
+    _id: propertyId,
+    isDeleted: false,
+  })
+    .select('provider')
+    .lean();
   if (!existingProperty) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Property not found');
   }
-  if (
-    user.role === UserRole.Host &&
-    existingProperty.provider.toString() !== user.id
-  ) {
-    throw new ApiError(
-      StatusCodes.FORBIDDEN,
-      'You are not authorized to update this property',
-    );
+
+  // check if property is owned by user
+  if (user.role === UserRole.Host) {
+    if (existingProperty.provider.toString() !== user.id) {
+      throw new ApiError(
+        StatusCodes.FORBIDDEN,
+        'You are not authorized to update this property',
+      );
+    }
+    if (payload.status === PropertyStatus.Active) {
+      throw new ApiError(
+        StatusCodes.FORBIDDEN,
+        'You can not activate this property',
+      );
+    }
   }
 
   const result = await Property.findByIdAndUpdate(propertyId, payload, {
