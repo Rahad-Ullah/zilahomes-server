@@ -278,7 +278,13 @@ const getAllProperties = async (query: Record<string, unknown>) => {
     Property.find(propertyFilter).populate('listing'),
     query,
   )
-    .search(['title', 'description'])
+    .search([
+      'title',
+      'address.street',
+      'address.city',
+      'address.state',
+      'address.country',
+    ])
     .filter([
       'userId',
       'minPrice',
