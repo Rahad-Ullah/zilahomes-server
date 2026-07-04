@@ -105,7 +105,7 @@ const updateListing = catchAsync(async (req: Request, res: Response) => {
 
 // update status
 const updateStatus = catchAsync(async (req: Request, res: Response) => {
-  const result = await PropertyServices.updateStatus(req.params.id as string, req.body);
+  const result = await PropertyServices.updateStatus(req.params.id as string, req.body, req.user);
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,

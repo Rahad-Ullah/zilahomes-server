@@ -10,7 +10,8 @@ import QueryBuilder from '../../builder/QueryBuilder';
 import { Wishlist } from '../wishlist/wishlist.model';
 import { PropertyStatus } from './property.constants';
 import { User } from '../user/user.model';
-import { VerificationStatus } from '../user/user.constant';
+import { UserRole, VerificationStatus } from '../user/user.constant';
+import { JwtPayload } from 'jsonwebtoken';
 
 // ------------- create accommodation -------------
 const createAccommodation = async (payload: IProperty): Promise<IProperty> => {
@@ -132,17 +133,36 @@ const updateListing = async (propertyId: string, payload: IProperty & IListing) 
 };
 
 // ------------- update status --------------
-const updateStatus = async (propertyId: string, payload: Partial<IProperty>) => {
+const updateStatus = async (
+  propertyId: string,
+  payload: Partial<IProperty>,
+  user: JwtPayload,
+) => {
   if (payload.status === PropertyStatus.Active) {
     payload.isVerified = true;
     payload.verifiedAt = new Date();
   }
-  
-  const property = await Property.findByIdAndUpdate(propertyId, payload, { new: true });
-  if (!property) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
+
+  // check if property is owned by user
+  const existingProperty =
+    await Property.findById(propertyId).select('provider isDeleted');
+  if (!existingProperty) {
+    throw new ApiError(StatusCodes.NOT_FOUND, 'Property not found');
   }
-  return property;
+  if (
+    user.role === UserRole.Host &&
+    existingProperty.provider.toString() !== user.id
+  ) {
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      'You are not authorized to update this property',
+    );
+  }
+
+  const result = await Property.findByIdAndUpdate(propertyId, payload, {
+    new: true,
+  });
+  return result;
 };
 
 // ------------- delete property by id --------------

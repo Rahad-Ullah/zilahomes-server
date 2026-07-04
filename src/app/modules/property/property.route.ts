@@ -46,10 +46,10 @@ router.patch(
 
 // update status
 router.patch(
-    '/:id',
-    auth(UserRole.Admin, UserRole.SuperAdmin),
-    validateRequest(PropertyValidations.updateStatusSchema),
-    PropertyController.updateStatus,
+  '/:id',
+  auth(UserRole.Host, UserRole.Admin, UserRole.SuperAdmin),
+  validateRequest(PropertyValidations.updateStatusSchema),
+  PropertyController.updateStatus,
 );
 
 // delete property
