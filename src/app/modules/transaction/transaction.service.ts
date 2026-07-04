@@ -88,7 +88,7 @@ const createChapaCheckoutSession = async (
       currency: currency.toUpperCase(),
       tx_ref: txRef,
       callback_url: `${config.backend_url}/webhooks/chapa`,
-      // return_url: `${config.frontend_url}/payment/success?tx_ref=${txRef}`,
+      return_url: `${config.frontend_url}/payment/success?tx_ref=${txRef}`,
       customization: {
         title: 'ZilaHomes',
         description: `Payment for ${reference.type}`,
