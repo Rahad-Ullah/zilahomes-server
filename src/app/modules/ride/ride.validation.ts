@@ -18,7 +18,7 @@ const createRideSchema = z.object({
       phone: z.coerce.string().nonempty('Phone number is required'),
     }),
     // Passenger details
-    passengerName: z.string().nonempty('Passenger name is required'),
+    passengerName: z.string().optional(),
     passengers: z
       .number()
       .int('Passengers must be an integer')
