@@ -24,6 +24,19 @@ const connectPayoutMethod = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// get my wallet
+const getMyWallet = catchAsync(async (req: Request, res: Response) => {
+  const result = await WalletServices.getWalletByUserIdService(req.user.id as string);
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Wallet fetched successfully',
+    data: result,
+  });
+});
+
 export const WalletController = {
   connectPayoutMethod,
+  getMyWallet,
 };

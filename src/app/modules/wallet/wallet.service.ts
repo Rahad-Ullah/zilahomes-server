@@ -7,7 +7,7 @@ import { stripe } from '../../../config/stripe';
 import config from '../../../config';
 
 // --------------- connect payout method service ---------------
-export const connectPayoutMethodService = async (payload: IWallet) => {
+const connectPayoutMethodService = async (payload: IWallet) => {
   const { user, provider, currency, gatewayBankInfo } = payload;
   let onboardingUrl: string | null = null;
 
@@ -78,6 +78,13 @@ export const connectPayoutMethodService = async (payload: IWallet) => {
   return { wallet, onboardingUrl };
 };
 
+// --------------- get wallet by user id service ---------------
+const getWalletByUserIdService = async (userId: string) => {
+  const result = await Wallet.findOne({ user: userId });
+  return result;
+};
+
 export const WalletServices = {
   connectPayoutMethodService,
+  getWalletByUserIdService,
 };

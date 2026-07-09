@@ -15,4 +15,7 @@ router.post(
   WalletController.connectPayoutMethod,
 );
 
+// get my wallet
+router.get('/my-wallet', auth(UserRole.Host), WalletController.getMyWallet);
+
 export const walletRoutes = router;
