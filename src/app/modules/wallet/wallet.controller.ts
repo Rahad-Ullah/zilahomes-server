@@ -1,6 +1,29 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { WalletServices } from './wallet.service';
+import catchAsync from '../../../shared/catchAsync';
+import sendResponse from '../../../shared/sendResponse';
+import { StatusCodes } from 'http-status-codes';
+import { PayoutProvider, SupportedCurrency } from './wallet.constants';
+
+// connect payout method controller
+const connectPayoutMethod = catchAsync(async (req: Request, res: Response) => {
+  const result = await WalletServices.connectPayoutMethodService({
+    ...req.body,
+    user: req.user.id,
+    provider:
+      req.body.currency === SupportedCurrency.USD
+        ? PayoutProvider.STRIPE
+        : PayoutProvider.CHAPA,
+  });
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Payout method connected successfully',
+    data: result,
+  });
+});
 
 export const WalletController = {
-  // Controller methods here
+  connectPayoutMethod,
 };

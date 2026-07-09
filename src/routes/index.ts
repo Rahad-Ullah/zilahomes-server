@@ -17,6 +17,7 @@ import { transactionRoutes } from '../app/modules/transaction/transaction.route'
 import { advertisementRoutes } from '../app/modules/advertisement/advertisement.route';
 import { analyticsRoutes } from '../app/modules/analytics/analytics.route';
 import { adminRoutes } from '../app/modules/admin/admin.route';
+import { walletRoutes } from '../app/modules/wallet/wallet.route';
 const router = express.Router();
 
 const apiRoutes: { path: string; route: any }[] = [
@@ -55,6 +56,10 @@ const apiRoutes: { path: string; route: any }[] = [
   {
     path: '/transactions',
     route: transactionRoutes,
+  },
+  {
+    path: '/wallets',
+    route: walletRoutes,
   },
   {
     path: '/wishlists',

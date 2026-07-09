@@ -27,7 +27,7 @@ export interface IWallet {
   availableBalance: number;
   pendingBalance: number;
 
-  connectedBankInfo: {
+  gatewayBankInfo: {
     [PayoutProvider.CHAPA]?: IChapaPayoutDetails;
     [PayoutProvider.STRIPE]?: IStripePayoutDetails;
   } | null;

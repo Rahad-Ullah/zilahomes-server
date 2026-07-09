@@ -48,7 +48,7 @@ const walletSchema = new Schema<IWallet, WalletModel>(
     provider: {
       type: String,
       enum: Object.values(PayoutProvider),
-      required: true,
+      default: null,
       validate: {
         validator: function (this: any, value: PayoutProvider) {
           // Rule: USD goes with Stripe, ETB goes with Chapa
@@ -67,7 +67,7 @@ const walletSchema = new Schema<IWallet, WalletModel>(
     currency: {
       type: String,
       enum: Object.values(SupportedCurrency),
-      required: true,
+      default: null,
     },
     availableBalance: {
       type: Number,
@@ -79,7 +79,7 @@ const walletSchema = new Schema<IWallet, WalletModel>(
       required: true,
       default: 0,
     },
-    connectedBankInfo: {
+    gatewayBankInfo: {
       type: {
         [PayoutProvider.CHAPA]: {
           type: chapaPayoutDetailsSchema,
