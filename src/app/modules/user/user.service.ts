@@ -9,44 +9,70 @@ import { IUser } from './user.interface';
 import { User } from './user.model';
 import { UserRole, UserStatus, VerificationStatus } from './user.constant';
 import QueryBuilder from '../../builder/QueryBuilder';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { sendNotifications } from '../../../helpers/notificationHelper';
 import { NotificationType } from '../notification/notification.constant';
+import { Wallet } from '../wallet/wallet.model';
 
 const createUserToDB = async (payload: Partial<IUser>) => {
-  // check if user is exist
-  const isExistUser = await User.exists({ email: payload.email });
-  if (isExistUser) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exists!');
+  const session = await mongoose.startSession();
+  
+  try {
+    session.startTransaction();
+
+    // Check if user exists
+    const isExistUser = await User.exists({ email: payload.email }).session(session);
+    if (isExistUser) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exists!');
+    }
+
+    // Create user
+    const [createdUser] = await User.create([payload], { session });
+    if (!createdUser) {
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
+    }
+
+    // Create wallet for host
+    if (createdUser.role === UserRole.Host) {
+      const [wallet] = await Wallet.create([{ user: createdUser._id }], { session });
+      if (!wallet) {
+        throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create wallet');
+      }
+    }
+
+    // Generate OTP
+    const otp = generateOTP(6);
+    const values = {
+      name: createdUser.firstName,
+      otp: otp,
+      email: createdUser.email!,
+    };
+    
+    const createAccountTemplate = emailTemplate.createAccount(values);
+    await emailHelper.sendEmail(createAccountTemplate); 
+
+    // Save OTP to DB
+    const authentication = {
+      oneTimeCode: otp,
+      expireAt: new Date(Date.now() + 5 * 60 * 1000), // 5 min
+    };
+    
+    await User.findOneAndUpdate(
+      { _id: createdUser._id },
+      { $set: { authentication } },
+      { session, new: true }
+    );
+
+    await session.commitTransaction();
+    
+    return { message: 'Account created successfully. Please verify your email.' };
+
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
   }
-
-  // create user
-  const createdUser = await User.create(payload);
-  if (!createdUser) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create user');
-  }
-
-  //send email
-  const otp = generateOTP(6);
-  const values = {
-    name: createdUser.firstName,
-    otp: otp,
-    email: createdUser.email!,
-  };
-  const createAccountTemplate = emailTemplate.createAccount(values);
-  emailHelper.sendEmail(createAccountTemplate);
-
-  //save otp to DB
-  const authentication = {
-    oneTimeCode: otp,
-    expireAt: new Date(Date.now() + 5 * 60 * 1000), // 5 min
-  };
-  await User.findOneAndUpdate(
-    { _id: createdUser._id },
-    { $set: { authentication } },
-  );
-
-  return { message: 'Account created successfully. Please verify your email.' };
 };
 
 const getSingleUserFromDB = async (id: string): Promise<Partial<IUser>> => {
