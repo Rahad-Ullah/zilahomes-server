@@ -1,10 +1,21 @@
 import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
-import { PayoutProvider, WalletStatus } from './wallet.constants';
+import {
+  PayoutProvider,
+  SupportedCurrency,
+  WalletStatus,
+} from './wallet.constants';
 import { IWallet } from './wallet.interface';
 import { Wallet } from './wallet.model';
 import { stripe } from '../../../config/stripe';
 import config from '../../../config';
+import { chapaHelper } from '../../../helpers/chapaHelper';
+import { chapa } from '../../../config/chapa';
+import { Transaction } from '../transaction/transaction.model';
+import {
+  TransactionReferenceType,
+  TransactionType,
+} from '../transaction/transaction.constants';
 
 // --------------- connect payout method service ---------------
 const connectPayoutMethodService = async (payload: IWallet) => {
@@ -78,6 +89,115 @@ const connectPayoutMethodService = async (payload: IWallet) => {
   return { wallet, onboardingUrl };
 };
 
+// -------------- withdraw/payout service --------------
+const payoutMoneyService = async (userId: string, amount: number) => {
+  // check if wallet exists
+  const wallet = await Wallet.findOne({ user: userId });
+  if (!wallet) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Wallet not found. Please connect your payout method.',
+    );
+  }
+
+  // check if wallet is active
+  if (wallet.status !== WalletStatus.ACTIVE) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Wallet is not active. Please connect your payout method.',
+    );
+  }
+
+  // check if amount is greater than wallet available balance
+  if (amount > wallet.availableBalance) {
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Insufficient available balance',
+    );
+  }
+
+  // check gateway provider and payout
+  const txnId = `ZILA_PAYOUT-${wallet._id}-${Date.now()}`;
+  if (wallet.provider === PayoutProvider.CHAPA) {
+    // check chapa balance
+    const balance = await chapaHelper.checkChapaBalance(wallet.currency);
+    if (balance < amount) {
+      //! send notification to the admins
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'We have insufficient available balance. Please try again later.',
+      );
+    }
+    const bankInfo = wallet.gatewayBankInfo?.[PayoutProvider.CHAPA];
+    if (!bankInfo) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'Chapa bank routing and account information is missing.',
+      );
+    }
+    const chapaResponse = await chapa.transfer({
+      account_name: bankInfo?.accountName,
+      account_number: bankInfo?.accountNumber,
+      amount: amount.toString(),
+      currency: SupportedCurrency.ETB,
+      reference: txnId,
+      bank_code: Number(bankInfo?.bankCode),
+    });
+
+    if (chapaResponse.status !== 'success') {
+      console.error('Chapa payout failed: ', chapaResponse.message);
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Payout failed');
+    }
+  } else if (wallet.provider === PayoutProvider.STRIPE) {
+    // check stripe balance
+    const balance = await stripe.balance.retrieve();
+    const availableBalance = balance.available.find(
+      item => item.currency === wallet.currency,
+    );
+    if (availableBalance && availableBalance.amount < amount) {
+      //! send notification to the admins
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'We have insufficient available balance. Please try again later.',
+      );
+    }
+
+    const bankInfo = wallet.gatewayBankInfo?.[PayoutProvider.STRIPE];
+    if (!bankInfo) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        'Stripe bank routing and account information is missing.',
+      );
+    }
+    try {
+      await stripe.transfers.create({
+        amount,
+        currency: wallet.currency,
+        destination: bankInfo.stripeAccountId,
+        metadata: { txnId, userId, walletId: wallet._id.toString() },
+      });
+    } catch (error) {
+      console.error('Error on Stripe payout: ', error);
+      throw new ApiError(StatusCodes.BAD_REQUEST, 'Stripe Payout failed');
+    }
+  }
+
+  // create transaction
+  const transaction = await Transaction.create({
+    user: userId,
+    type: TransactionType.Payout,
+    amount,
+    reference: {
+      type: TransactionReferenceType.Wallet,
+      id: wallet._id,
+    },
+    gateway: wallet.provider,
+    gatewayReferenceId: txnId,
+  });
+
+  return transaction;
+};
+
 // --------------- get wallet by user id service ---------------
 const getWalletByUserIdService = async (userId: string) => {
   const result = await Wallet.findOne({ user: userId });
@@ -86,5 +206,6 @@ const getWalletByUserIdService = async (userId: string) => {
 
 export const WalletServices = {
   connectPayoutMethodService,
+  payoutMoneyService,
   getWalletByUserIdService,
 };

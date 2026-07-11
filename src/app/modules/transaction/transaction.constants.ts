@@ -3,6 +3,7 @@ export enum TransactionReferenceType {
     Listing = 'Listing',
     Reservation = 'Reservation',
     Consultation = 'Consultation',
+    Wallet = 'Wallet',
 }
 
 export enum TransactionGateway {
