@@ -7,6 +7,9 @@ import {
 } from '../../modules/transaction/transaction.constants';
 import { Reservation } from '../../modules/reservation/reservation.model';
 import { Setting } from '../../modules/setting/setting.model';
+import { CurrencyHelper } from '../../../helpers/currencyHelper';
+import { SupportedCurrency } from '../../modules/wallet/wallet.constants';
+import { Wallet } from '../../modules/wallet/wallet.model';
 
 // ----------------- on checkout session completed -----------------
 const onChargeSuccess = async (payload: any) => {
@@ -215,7 +218,90 @@ const onChargeFailed = async (payload: any) => {
   }
 };
 
+// ---------------- on payout success ----------------
+const onPayoutSuccess = async (payload: any) => {
+  const {
+    amount,
+    charge,
+    reference,
+    bank_name,
+    status,
+    created_at,
+  } = payload;
+
+  // 1. Deconstruct the custom reference pattern safely
+  // Since Chapa Payouts do not traditionally pass a 'meta' object back in webhooks,
+  // we extract userId and referenceId directly out of the generated reference string.
+  const referenceParts = reference?.split('-') || [];
+  const [prefix, walletId] = referenceParts;
+
+  if (prefix !== 'ZILA_PAYOUT' || !walletId) {
+    console.error(
+      `[Chapa Webhook Error] Invalid or malformed payout reference format: ${reference}`,
+    );
+    return;
+  }
+
+  // 2. Format financial data
+  const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
+  const totalAmountETB = parseFloat(amount);
+  const totalAmountUSD = totalAmountETB / exchangeRate;
+  const gatewayFeeETB = parseFloat(charge) || 0;
+  const gatewayFeeUSD = gatewayFeeETB / exchangeRate;
+  
+  // For a payout, the Net Amount sent to the host's wallet is the requested amount.
+  // The gateway fee is absorbed by the platform's main operational Chapa balance.
+  const netAmount = totalAmountUSD; 
+  const isPaid = status === 'success';
+
+  try {
+    // 3. Log or update the Payout Transaction document inside your MongoDB ledger
+    const transaction = await Transaction.findOneAndUpdate(
+      {
+        type: TransactionType.Payout,
+        gateway: TransactionGateway.Chapa,
+        gatewayReferenceId: reference, // Using the unique ZILA reference string as trackable key
+      },
+      {
+        paymentMethod: 'chapa_transfer',
+        gatewayFee: gatewayFeeUSD,
+        platformFeePercentage: 0, // Fee calculation already completed during the initial payment charge
+        platformFee: 0,
+        netAmount: netAmount,
+        currency: SupportedCurrency.USD,
+        status: isPaid ? TransactionStatus.Completed : TransactionStatus.Failed,
+        isPaid: isPaid,
+        paidAt: isPaid ? new Date(created_at || Date.now()) : undefined,
+      },
+      { upsert: true, new: true },
+    );
+
+    console.log(
+      `[Chapa Webhook Success] Payout logged successfully into Ledger: ${transaction._id}`,
+    );
+
+    // 4. Trigger Payout Fulfillment Logic
+    if (isPaid) {
+      await Wallet.findByIdAndUpdate(walletId, {
+        $inc: {
+          availableBalance: -netAmount,
+        },
+      })
+      
+      console.log(`[Fulfillment Success] Wallet ${walletId} funded successfully.`);
+    }
+
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to log Chapa ledger payout transaction for reference ${reference}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
 export const ChapaWebhookServices = {
   onChargeSuccess,
   onChargeFailed,
+  onPayoutSuccess,
 };

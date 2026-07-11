@@ -28,13 +28,17 @@ export async function chapaEventHandler(eventPayload: any) {
     case 'charge.failed':
       await ChapaWebhookServices.onChargeFailed(eventPayload);
       break;
-    
+
     case 'charge.cancelled':
       await ChapaWebhookServices.onChargeFailed(eventPayload);
       break;
-    
+
     case 'charge.failed/cancelled':
       await ChapaWebhookServices.onChargeFailed(eventPayload);
+      break;
+
+    case 'payout.success':
+      await ChapaWebhookServices.onPayoutSuccess(eventPayload);
       break;
 
     default:
