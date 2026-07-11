@@ -16,6 +16,7 @@ import {
   TransactionReferenceType,
   TransactionType,
 } from '../transaction/transaction.constants';
+import { CurrencyHelper } from '../../../helpers/currencyHelper';
 
 // --------------- connect payout method service ---------------
 const connectPayoutMethodService = async (payload: IWallet) => {
@@ -119,8 +120,8 @@ const payoutMoneyService = async (userId: string, amount: number) => {
   // check gateway provider and payout
   const txnId = `ZILA_PAYOUT-${wallet._id}-${Date.now()}`;
   if (wallet.provider === PayoutProvider.CHAPA) {
-    // check chapa balance
-    const balance = await chapaHelper.checkChapaBalance(wallet.currency);
+    // check platform chapa balance
+    const balance = await chapaHelper.checkChapaBalance(SupportedCurrency.USD);
     if (balance < amount) {
       //! send notification to the admins
       throw new ApiError(
@@ -135,10 +136,12 @@ const payoutMoneyService = async (userId: string, amount: number) => {
         'Chapa bank routing and account information is missing.',
       );
     }
+    const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
+    const amountETB = amount * exchangeRate;
     const chapaResponse = await chapa.transfer({
       account_name: bankInfo?.accountName,
       account_number: bankInfo?.accountNumber,
-      amount: amount.toString(),
+      amount: amountETB.toString(),
       currency: SupportedCurrency.ETB,
       reference: txnId,
       bank_code: Number(bankInfo?.bankCode),
