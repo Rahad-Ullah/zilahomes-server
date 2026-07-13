@@ -27,6 +27,10 @@ export async function stripeEventHandler(event: Stripe.Event) {
       await StripeWebhookServices.onCheckoutSessionExpired(event);
       break;
 
+    case 'account.updated':
+      await StripeWebhookServices.onAccountUpdated(event);
+      break;
+
     case 'transfer.created':
       await StripeWebhookServices.onTransferCreated(event);
       break;

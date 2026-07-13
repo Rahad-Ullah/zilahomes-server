@@ -1,35 +1,45 @@
 import { Stripe } from 'stripe/cjs/stripe.core';
 import { Transaction } from '../../modules/transaction/transaction.model';
-import { TransactionGateway, TransactionReferenceType, TransactionStatus, TransactionType } from '../../modules/transaction/transaction.constants';
+import {
+  TransactionGateway,
+  TransactionReferenceType,
+  TransactionStatus,
+  TransactionType,
+} from '../../modules/transaction/transaction.constants';
 import { Reservation } from '../../modules/reservation/reservation.model';
 import { stripe } from '../../../config/stripe';
 import { Setting } from '../../modules/setting/setting.model';
-import { SupportedCurrency } from '../../modules/wallet/wallet.constants';
+import {
+  PayoutProvider,
+  SupportedCurrency,
+} from '../../modules/wallet/wallet.constants';
 import { Wallet } from '../../modules/wallet/wallet.model';
-
 
 // ----------------- on checkout session completed -----------------
 export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
-  const session = event.data.object as Stripe.Checkout.Session
+  const session = event.data.object as Stripe.Checkout.Session;
 
   // 1. Extract custom metadata
   const { userId, referenceType, referenceId } = session.metadata || {};
   if (!userId || !referenceType || !referenceId) {
-    console.error(`[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`);
+    console.error(
+      `[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`,
+    );
     return;
   }
 
   // 2. Capture the Stripe Payment Intent ID (Crucial for processing future refunds)
   const paymentIntentId = session.payment_intent as string;
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId,
-    { expand: ['latest_charge.balance_transaction'] }
-  );
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)?.balance_transaction as Stripe.BalanceTransaction;
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ['latest_charge.balance_transaction'],
+  });
+  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
+    ?.balance_transaction as Stripe.BalanceTransaction;
   const setting = await Setting.findOne().select('platformFeePercentage');
 
   // 3. Format financial data
   const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = (balanceTransaction?.fee / 100) || 0;
+  const gatewayFee = balanceTransaction?.fee / 100 || 0;
   const platformFeePercentage = setting?.platformFeePercentage || 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -63,10 +73,12 @@ export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
         isPaid: isPaid,
         paidAt: isPaid ? new Date() : undefined,
       },
-      { upsert: true, new: true }
+      { upsert: true, new: true },
     );
 
-    console.log(`[Stripe Webhook Success] Transaction logged successfully: ${transaction._id}`);
+    console.log(
+      `[Stripe Webhook Success] Transaction logged successfully: ${transaction._id}`,
+    );
 
     // 5. Trigger Fulfiment Logic Below
     switch (referenceType) {
@@ -75,7 +87,7 @@ export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
           $set: {
             transaction: transaction._id,
             'pricing.isPaid': isPaid,
-          }
+          },
         });
         break;
       // add other reference types here..
@@ -83,7 +95,10 @@ export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
         break;
     }
   } catch (error: any) {
-    console.error(`[Database Error] Failed to log transaction for session ${session.id}:`, error.message);
+    console.error(
+      `[Database Error] Failed to log transaction for session ${session.id}:`,
+      error.message,
+    );
     throw error;
   }
 };
@@ -92,13 +107,14 @@ export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
 export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
   const session = event.data.object as Stripe.Checkout.Session;
   const paymentIntentId = session.payment_intent as string;
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId,
-    { expand: ['latest_charge.balance_transaction'] }
-  );
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)?.balance_transaction as Stripe.BalanceTransaction;
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ['latest_charge.balance_transaction'],
+  });
+  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
+    ?.balance_transaction as Stripe.BalanceTransaction;
   const setting = await Setting.findOne().select('platformFeePercentage');
   const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = (balanceTransaction?.fee / 100) || 0;
+  const gatewayFee = balanceTransaction?.fee / 100 || 0;
   const platformFeePercentage = setting?.platformFeePercentage || 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -106,7 +122,9 @@ export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
   // 1. Extract custom metadata
   const { userId, referenceType, referenceId } = session.metadata || {};
   if (!userId || !referenceType || !referenceId) {
-    console.error(`[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`);
+    console.error(
+      `[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`,
+    );
     return;
   }
 
@@ -115,7 +133,7 @@ export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
     const transaction = await Transaction.findOneAndUpdate(
       {
         gateway: TransactionGateway.Stripe,
-        gatewayReferenceId: paymentIntentId
+        gatewayReferenceId: paymentIntentId,
       },
       {
         $set: {
@@ -136,12 +154,14 @@ export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
           currency: session.currency?.toUpperCase() || 'USD',
           status: TransactionStatus.Failed,
           isPaid: false,
-        }
+        },
       },
-      { upsert: true, new: true }
+      { upsert: true, new: true },
     );
 
-    console.log(`[Stripe Webhook Failure][${event.type}] Transaction ${transaction._id} marked as FAILED.`);
+    console.log(
+      `[Stripe Webhook Failure][${event.type}] Transaction ${transaction._id} marked as FAILED.`,
+    );
 
     // 3. Reverse Fulfillment Logic (Release the held resource)
     switch (referenceType) {
@@ -150,14 +170,17 @@ export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
           $set: {
             transaction: transaction._id,
             'pricing.isPaid': false,
-          }
+          },
         });
         break;
       default:
         break;
     }
   } catch (error: any) {
-    console.error(`[Database Error] Failed to process payment failure for intent ${paymentIntentId}:`, error.message);
+    console.error(
+      `[Database Error] Failed to process payment failure for intent ${paymentIntentId}:`,
+      error.message,
+    );
     throw error;
   }
 };
@@ -167,13 +190,14 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   const session = event.data.object as Stripe.Checkout.Session;
   const paymentIntentId = session.payment_intent as string;
 
-  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId,
-    { expand: ['latest_charge.balance_transaction'] }
-  );
-  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)?.balance_transaction as Stripe.BalanceTransaction;
+  const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
+    expand: ['latest_charge.balance_transaction'],
+  });
+  const balanceTransaction = (paymentIntent.latest_charge as Stripe.Charge)
+    ?.balance_transaction as Stripe.BalanceTransaction;
   const setting = await Setting.findOne().select('platformFeePercentage');
   const totalAmount = balanceTransaction.amount / 100;
-  const gatewayFee = (balanceTransaction?.fee / 100) || 0;
+  const gatewayFee = balanceTransaction?.fee / 100 || 0;
   const platformFeePercentage = setting?.platformFeePercentage || 0;
   const platformFee = (totalAmount * platformFeePercentage) / 100;
   const netAmount = totalAmount - platformFee;
@@ -181,7 +205,9 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   // 1. Extract custom metadata
   const { userId, referenceType, referenceId } = session.metadata || {};
   if (!userId || !referenceType || !referenceId) {
-    console.error(`[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`);
+    console.error(
+      `[Stripe Webhook Error] Missing crucial metadata for session: ${session.id}`,
+    );
     return;
   }
 
@@ -190,7 +216,7 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
     const transaction = await Transaction.findOneAndUpdate(
       {
         gateway: TransactionGateway.Stripe,
-        gatewayReferenceId: paymentIntentId
+        gatewayReferenceId: paymentIntentId,
       },
       {
         $set: {
@@ -211,12 +237,14 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
           currency: session.currency?.toUpperCase() || 'USD',
           status: TransactionStatus.Cancelled,
           isPaid: false,
-        }
+        },
       },
-      { upsert: true, new: true }
+      { upsert: true, new: true },
     );
 
-    console.log(`[Stripe Webhook Failure][${event.type}] Transaction ${transaction._id} marked as FAILED.`);
+    console.log(
+      `[Stripe Webhook Failure][${event.type}] Transaction ${transaction._id} marked as FAILED.`,
+    );
 
     // 3. Reverse Fulfillment Logic (Release the held resource)
     switch (referenceType) {
@@ -225,30 +253,111 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
           $set: {
             transaction: transaction._id,
             'pricing.isPaid': false,
-          }
+          },
         });
         break;
       default:
         break;
     }
   } catch (error: any) {
-    console.error(`[Database Error] Failed to process payment failure for intent ${paymentIntentId}:`, error.message);
+    console.error(
+      `[Database Error] Failed to process payment failure for intent ${paymentIntentId}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
+// ----------------- on account updated -----------------
+const onAccountUpdated = async (event: Stripe.Event) => {
+  const {
+    id: stripeAccountId,
+    details_submitted, // True if the host finished the Stripe Express onboarding form
+    payouts_enabled,
+    metadata,
+    external_accounts,
+  } = event.data.object as Stripe.Account;
+
+  const { userId } = metadata || {};
+
+  if (!userId) {
+    console.error(
+      `[Stripe Webhook Warning] 'account.updated' received without userId in metadata for account: ${stripeAccountId}`,
+    );
+    return;
+  }
+
+  try {
+    // 1. Find the user's wallet record
+    const wallet = await Wallet.findOne({ user: userId });
+    if (!wallet) {
+      console.error(
+        `[Stripe Webhook Error] No platform wallet found matching user: ${userId}`,
+      );
+      return;
+    }
+
+    // 2. Parse the user's active bank account or card information out of Stripe's payload
+    let bankName = 'Stripe Connected Account';
+    let accountNumberLast4 = '';
+    let fundingType = 'bank_account';
+
+    if (
+      external_accounts &&
+      external_accounts.data &&
+      external_accounts.data.length > 0
+    ) {
+      const primaryAccount = external_accounts.data[0];
+
+      fundingType = primaryAccount.object; // 'bank_account' or 'card'
+      accountNumberLast4 = primaryAccount.last4 || '';
+
+      if (primaryAccount.object === 'bank_account') {
+        bankName = (primaryAccount as any).bank_name || 'Stripe Bank Account';
+      } else if (primaryAccount.object === 'card') {
+        bankName = (primaryAccount as any).brand || 'Stripe Debit Card';
+      }
+    }
+
+    // 3. Build the up-to-date Stripe schema payload
+    const updatedStripeInfo = {
+      stripeAccountId,
+      bankName,
+      accountNumberLast4,
+      fundingType,
+      isOnboardingCompleted: details_submitted,
+      payoutsEnabled: payouts_enabled,
+    };
+
+    // 4. Atomic update to merge this safely into gatewayBankInfo
+    await Wallet.findByIdAndUpdate(wallet._id, {
+      $set: {
+        [`gatewayBankInfo.${PayoutProvider.STRIPE}`]: updatedStripeInfo,
+      },
+    });
+
+    console.log(
+      `[Stripe Webhook Success] Synchronized onboarding status for User ${userId}. Setup Complete: ${details_submitted}`,
+    );
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to update onboarding status for Stripe Account ${stripeAccountId}:`,
+      error.message,
+    );
     throw error;
   }
 };
 
 // ----------------- on transfer created -----------------
 const onTransferCreated = async (event: Stripe.Event) => {
-  const {
-    id,
-    amount,
-    metadata,
-  } = event.data.object as Stripe.Transfer;
+  const { id, amount, metadata } = event.data.object as Stripe.Transfer;
 
   const { userId, walletId, txnId } = metadata || {};
 
   if (!walletId) {
-    console.error(`[Stripe Webhook Error] Missing wallet metadata for transfer: ${id}`);
+    console.error(
+      `[Stripe Webhook Error] Missing wallet metadata for transfer: ${id}`,
+    );
     return;
   }
 
@@ -279,7 +388,9 @@ const onTransferCreated = async (event: Stripe.Event) => {
       { upsert: true, new: true },
     );
 
-    console.log(`[Stripe Webhook Success] Connect Transfer logged: ${transaction._id}`);
+    console.log(
+      `[Stripe Webhook Success] Connect Transfer logged: ${transaction._id}`,
+    );
 
     // 3. Deduct the available balance now that the transfer cleared out of your platform
     await Wallet.findByIdAndUpdate(walletId, {
@@ -288,24 +399,27 @@ const onTransferCreated = async (event: Stripe.Event) => {
       },
     });
 
-    console.log(`[Fulfillment Success] Wallet ${walletId} balance debited successfully.`);
+    console.log(
+      `[Fulfillment Success] Wallet ${walletId} balance debited successfully.`,
+    );
   } catch (error: any) {
-    console.error(`[Database Error] Failed to log Stripe Connect transfer for ${id}:`, error.message);
+    console.error(
+      `[Database Error] Failed to log Stripe Connect transfer for ${id}:`,
+      error.message,
+    );
     throw error;
   }
 };
 
 const onTransferReversed = async (event: Stripe.Event) => {
-  const {
-    id,
-    amount,
-    metadata,
-  } = event.data.object as Stripe.Transfer;
+  const { id, amount, metadata } = event.data.object as Stripe.Transfer;
 
   const { walletId, txnId } = metadata || {};
 
   if (!walletId) {
-    console.error(`[Stripe Webhook Error] Missing wallet metadata for reversal: ${id}`);
+    console.error(
+      `[Stripe Webhook Error] Missing wallet metadata for reversal: ${id}`,
+    );
     return;
   }
 
@@ -332,9 +446,14 @@ const onTransferReversed = async (event: Stripe.Event) => {
       },
     });
 
-    console.log(`[Reversal Success] Wallet ${walletId} balance restored due to Stripe reversal.`);
+    console.log(
+      `[Reversal Success] Wallet ${walletId} balance restored due to Stripe reversal.`,
+    );
   } catch (error: any) {
-    console.error(`[Database Error] Failed to reverse Stripe transfer for ${id}:`, error.message);
+    console.error(
+      `[Database Error] Failed to reverse Stripe transfer for ${id}:`,
+      error.message,
+    );
     throw error;
   }
 };
@@ -343,6 +462,7 @@ export const StripeWebhookServices = {
   onCheckoutSessionCompleted,
   onAsyncPaymentFailed,
   onCheckoutSessionExpired,
+  onAccountUpdated,
   onTransferCreated,
   onTransferReversed,
 };

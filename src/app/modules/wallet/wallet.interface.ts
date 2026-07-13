@@ -16,6 +16,9 @@ export interface IStripePayoutDetails {
   stripeAccountId: string;
   bankName?: string;
   accountNumberLast4?: string;
+  fundingType?: string;
+  isOnboardingCompleted?: boolean;
+  payoutsEnabled?: boolean;
 }
 
 export interface IWallet {

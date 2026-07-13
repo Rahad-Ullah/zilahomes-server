@@ -22,6 +22,9 @@ const stripePayoutDetailsSchema = new Schema(
     stripeAccountId: { type: String, required: true, trim: true },
     bankName: { type: String, trim: true },
     accountNumberLast4: { type: String, trim: true },
+    fundingType: { type: String, trim: true },
+    isOnboardingCompleted: { type: Boolean, default: false },
+    payoutsEnabled: { type: Boolean, default: false },
   },
   { _id: false },
 );
