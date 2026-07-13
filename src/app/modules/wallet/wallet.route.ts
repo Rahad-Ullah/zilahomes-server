@@ -26,4 +26,7 @@ router.post(
 // get my wallet
 router.get('/my-wallet', auth(UserRole.Host), WalletController.getMyWallet);
 
+// get chapa bank list
+router.get('/chapa-bank-list', WalletController.getChapaBankList);
+
 export const walletRoutes = router;

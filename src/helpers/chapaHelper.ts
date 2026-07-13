@@ -19,9 +19,8 @@ interface ChapaBalanceResponse {
   status: string;
   data: ChapaBalanceItem[];
 }
+const secretKey = config.chapa.secret_key;
 async function checkChapaBalance(currency: string): Promise<number> {
-  const secretKey = config.chapa.secret_key;
-
   if (!secretKey) {
     throw new Error('Chapa secret key is missing from environment variables.');
   }
@@ -73,6 +72,32 @@ async function checkChapaBalance(currency: string): Promise<number> {
   }
 }
 
+
+// =============== get chapa bank list ===============
+async function getChapaBankList() {
+  try {
+    const response = await axios.get('https://api.chapa.co/v1/banks', 
+      {
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/json',
+        },
+      },
+    );
+    return response.data.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      logger.error(
+        'Chapa API Axios Error:',
+        error.response?.data || error.message,
+      );
+    } else {
+      logger.error('An unexpected error occurred in Chapa:', error);
+    }
+  }
+}
+
 export const chapaHelper = {
   checkChapaBalance,
+  getChapaBankList,
 };

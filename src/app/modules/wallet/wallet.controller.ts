@@ -53,8 +53,21 @@ const getMyWallet = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// get chapa bank list
+const getChapaBankList = catchAsync(async (req: Request, res: Response) => {
+  const result = await WalletServices.getChapaBankList();
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Chapa bank list fetched successfully',
+    data: result,
+  });
+});
+
 export const WalletController = {
   connectPayoutMethod,
   payoutWithdrawal,
   getMyWallet,
+  getChapaBankList,
 };

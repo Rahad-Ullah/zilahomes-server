@@ -207,8 +207,15 @@ const getWalletByUserIdService = async (userId: string) => {
   return result;
 };
 
+// -------------- get chapa bank list --------------
+const getChapaBankList = async () => {
+  const result = await chapaHelper.getChapaBankList();
+  return result;
+};
+
 export const WalletServices = {
   connectPayoutMethodService,
   payoutMoneyService,
   getWalletByUserIdService,
+  getChapaBankList,
 };
