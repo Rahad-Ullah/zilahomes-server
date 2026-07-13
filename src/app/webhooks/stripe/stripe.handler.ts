@@ -27,6 +27,14 @@ export async function stripeEventHandler(event: Stripe.Event) {
       await StripeWebhookServices.onCheckoutSessionExpired(event);
       break;
 
+    case 'transfer.created':
+      await StripeWebhookServices.onTransferCreated(event);
+      break;
+
+    case 'transfer.reversed':
+      await StripeWebhookServices.onTransferReversed(event);
+      break;
+
     default:
   }
 

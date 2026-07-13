@@ -4,6 +4,8 @@ import { TransactionGateway, TransactionReferenceType, TransactionStatus, Transa
 import { Reservation } from '../../modules/reservation/reservation.model';
 import { stripe } from '../../../config/stripe';
 import { Setting } from '../../modules/setting/setting.model';
+import { SupportedCurrency } from '../../modules/wallet/wallet.constants';
+import { Wallet } from '../../modules/wallet/wallet.model';
 
 
 // ----------------- on checkout session completed -----------------
@@ -235,8 +237,112 @@ export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   }
 };
 
+// ----------------- on transfer created -----------------
+const onTransferCreated = async (event: Stripe.Event) => {
+  const {
+    id,
+    amount,
+    metadata,
+  } = event.data.object as Stripe.Transfer;
+
+  const { userId, walletId, txnId } = metadata || {};
+
+  if (!walletId) {
+    console.error(`[Stripe Webhook Error] Missing wallet metadata for transfer: ${id}`);
+    return;
+  }
+
+  // 1. Convert Stripe cents to platform USD float
+  const totalAmountUSD = amount / 100;
+
+  try {
+    // 2. Log or finalize the payout transaction in your MongoDB ledger
+    const transaction = await Transaction.findOneAndUpdate(
+      {
+        type: TransactionType.Payout,
+        gateway: TransactionGateway.Stripe,
+        gatewayReferenceId: txnId,
+      },
+      {
+        user: userId,
+        paymentMethod: 'stripe_connect',
+        amount: totalAmountUSD,
+        gatewayFee: 0, // Platform transfers don't levy individual fees; those hit during payout/charge
+        platformFeePercentage: 0,
+        platformFee: 0,
+        netAmount: totalAmountUSD,
+        currency: SupportedCurrency.USD,
+        status: TransactionStatus.Completed,
+        isPaid: true,
+        paidAt: new Date(),
+      },
+      { upsert: true, new: true },
+    );
+
+    console.log(`[Stripe Webhook Success] Connect Transfer logged: ${transaction._id}`);
+
+    // 3. Deduct the available balance now that the transfer cleared out of your platform
+    await Wallet.findByIdAndUpdate(walletId, {
+      $inc: {
+        availableBalance: -totalAmountUSD,
+      },
+    });
+
+    console.log(`[Fulfillment Success] Wallet ${walletId} balance debited successfully.`);
+  } catch (error: any) {
+    console.error(`[Database Error] Failed to log Stripe Connect transfer for ${id}:`, error.message);
+    throw error;
+  }
+};
+
+const onTransferReversed = async (event: Stripe.Event) => {
+  const {
+    id,
+    amount,
+    metadata,
+  } = event.data.object as Stripe.Transfer;
+
+  const { walletId, txnId } = metadata || {};
+
+  if (!walletId) {
+    console.error(`[Stripe Webhook Error] Missing wallet metadata for reversal: ${id}`);
+    return;
+  }
+
+  const reversedAmountUSD = amount / 100;
+
+  try {
+    // Mark the ledger item as failed/reversed
+    await Transaction.findOneAndUpdate(
+      {
+        type: TransactionType.Payout,
+        gateway: TransactionGateway.Stripe,
+        gatewayReferenceId: txnId,
+      },
+      {
+        status: TransactionStatus.Failed,
+        isPaid: false,
+      },
+    );
+
+    // Refund the money back into the host's wallet since the transfer bounced back
+    await Wallet.findByIdAndUpdate(walletId, {
+      $inc: {
+        availableBalance: reversedAmountUSD,
+      },
+    });
+
+    console.log(`[Reversal Success] Wallet ${walletId} balance restored due to Stripe reversal.`);
+  } catch (error: any) {
+    console.error(`[Database Error] Failed to reverse Stripe transfer for ${id}:`, error.message);
+    throw error;
+  }
+};
+
 export const StripeWebhookServices = {
   onCheckoutSessionCompleted,
   onAsyncPaymentFailed,
-  onCheckoutSessionExpired
+  onCheckoutSessionExpired,
+  onTransferCreated,
+  onTransferReversed,
 };
