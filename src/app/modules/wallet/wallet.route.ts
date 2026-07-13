@@ -15,6 +15,14 @@ router.post(
   WalletController.connectPayoutMethod,
 );
 
+// payout withdrawal
+router.post(
+  '/payout-withdrawal',
+  auth(UserRole.Host),
+  validateRequest(WalletValidations.payoutWithdrawal),
+  WalletController.payoutWithdrawal,
+);
+
 // get my wallet
 router.get('/my-wallet', auth(UserRole.Host), WalletController.getMyWallet);
 

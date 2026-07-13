@@ -24,9 +24,26 @@ const connectPayoutMethod = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// payout withdrawal
+const payoutWithdrawal = catchAsync(async (req: Request, res: Response) => {
+  const result = await WalletServices.payoutMoneyService(
+    req.user.id,
+    req.body.amount,
+  );
+
+  sendResponse(res, {
+    statusCode: StatusCodes.OK,
+    success: true,
+    message: 'Withdrawal initiated successfully',
+    data: result,
+  });
+});
+
 // get my wallet
 const getMyWallet = catchAsync(async (req: Request, res: Response) => {
-  const result = await WalletServices.getWalletByUserIdService(req.user.id as string);
+  const result = await WalletServices.getWalletByUserIdService(
+    req.user.id as string,
+  );
 
   sendResponse(res, {
     statusCode: StatusCodes.OK,
@@ -38,5 +55,6 @@ const getMyWallet = catchAsync(async (req: Request, res: Response) => {
 
 export const WalletController = {
   connectPayoutMethod,
+  payoutWithdrawal,
   getMyWallet,
 };
