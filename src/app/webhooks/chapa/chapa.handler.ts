@@ -41,6 +41,10 @@ export async function chapaEventHandler(eventPayload: any) {
       await ChapaWebhookServices.onPayoutSuccess(eventPayload);
       break;
 
+    case 'payout.failed/cancelled':
+      await ChapaWebhookServices.onPayoutFailed(eventPayload);
+      break;
+
     default:
       console.log(`Unhandled Chapa webhook event type: ${event}`);
   }

@@ -300,8 +300,86 @@ const onPayoutSuccess = async (payload: any) => {
   }
 };
 
+// ---------------- on payout failed ----------------
+const onPayoutFailed = async (payload: any) => {
+  const {
+    amount,
+    charge,
+    reference,
+    status,
+    created_at,
+  } = payload;
+
+  // 1. Deconstruct the custom reference pattern safely
+  const referenceParts = reference?.split('-') || [];
+  const [prefix, walletId] = referenceParts;
+
+  if (prefix !== 'ZILA_PAYOUT' || !walletId) {
+    console.error(
+      `[Chapa Webhook Error] Invalid or malformed payout reference format: ${reference}`,
+    );
+    return;
+  }
+
+  // 2. Format financial data (Convert Chapa's ETB response to your platform's USD base)
+  const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
+  const totalAmountETB = parseFloat(amount);
+  const totalAmountUSD = totalAmountETB / exchangeRate;
+  const gatewayFeeETB = parseFloat(charge) || 0;
+  const gatewayFeeUSD = gatewayFeeETB / exchangeRate;
+  
+  const netAmount = totalAmountUSD; 
+
+  try {
+    // 3. Log or update the Failed Payout Transaction document inside your MongoDB ledger
+    const transaction = await Transaction.findOneAndUpdate(
+      {
+        type: TransactionType.Payout,
+        gateway: TransactionGateway.Chapa,
+        gatewayReferenceId: reference,
+      },
+      {
+        paymentMethod: 'chapa_transfer',
+        gatewayFee: gatewayFeeUSD,
+        platformFeePercentage: 0,
+        platformFee: 0,
+        netAmount: netAmount,
+        currency: SupportedCurrency.USD,
+        status: TransactionStatus.Failed, // Explicitly set to Failed
+        isPaid: false,
+        paidAt: undefined,
+      },
+      { upsert: true, new: true },
+    );
+
+    console.log(
+      `[Chapa Webhook Failure Logged] Payout failure recorded in Ledger: ${transaction._id}`,
+    );
+
+    // 4. Trigger Payout Failure Recovery Logic
+    // NOTE: If you deduct the money from the wallet *before* sending to Chapa (Escrow model), 
+    // you must uncomment the block below to refund their money back into their balance!
+    /*
+    await Wallet.findByIdAndUpdate(walletId, {
+      $inc: {
+        availableBalance: netAmount, // Refund the failed payout amount back to the host
+      },
+    });
+    console.log(`[Reversal Success] Wallet ${walletId} balance restored due to payout failure.`);
+    */
+
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to log Chapa ledger payout failure for reference ${reference}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
 export const ChapaWebhookServices = {
   onChargeSuccess,
   onChargeFailed,
   onPayoutSuccess,
+  onPayoutFailed,
 };
