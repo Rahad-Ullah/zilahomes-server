@@ -84,7 +84,7 @@ const connectPayoutMethodService = async (payload: IWallet) => {
   const wallet = await Wallet.findOneAndUpdate(
     { user },
     { $set: updateQuery },
-    { new: true, upsert: true },
+    { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true },
   );
 
   return { wallet, onboardingUrl };
