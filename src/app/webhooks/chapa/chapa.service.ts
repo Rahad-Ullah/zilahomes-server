@@ -99,6 +99,14 @@ const onChargeSuccess = async (payload: any) => {
             'pricing.isPaid': isPaid,
           },
         });
+        await Wallet.findOneAndUpdate(
+          { user: userId },
+          {
+            $inc: {
+              pendingBalance: netAmount,
+            },
+          },
+        );
         break;
 
       // Add other ZilaHomes business reference paths here...

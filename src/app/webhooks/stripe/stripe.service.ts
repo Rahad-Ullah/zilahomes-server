@@ -89,6 +89,14 @@ const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
             'pricing.isPaid': isPaid,
           },
         });
+        await Wallet.findOneAndUpdate(
+          { user: userId },
+          {
+            $inc: {
+              pendingBalance: netAmount,
+            },
+          },
+        );
         break;
       // add other reference types here..
       default:

@@ -16,8 +16,10 @@ import {
 } from '../transaction/transaction.constants';
 import { sendNotifications } from '../../../helpers/notificationHelper';
 import { NotificationType } from '../notification/notification.constant';
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { Transaction } from '../transaction/transaction.model';
+import { ReservationStatus } from './reservation.constants';
+import { Wallet } from '../wallet/wallet.model';
 
 // -------------- create reservation --------------
 const createReservation = async (
@@ -142,13 +144,79 @@ const updateReservation = async (
   id: string,
   payload: IReservation,
 ): Promise<IReservation> => {
-  const result = await Reservation.findByIdAndUpdate(id, payload, {
-    new: true,
-  });
-  if (!result) {
-    throw new ApiError(StatusCodes.NOT_FOUND, 'Reservation not found');
+  // 1. Start the database session and transaction
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const existingReservation = await Reservation.findById(id)
+      .select('status')
+      .session(session);
+    if (!existingReservation) {
+      throw new ApiError(StatusCodes.NOT_FOUND, 'Reservation not found');
+    }
+
+    const updatedReservation = await Reservation.findByIdAndUpdate(
+      id,
+      payload,
+      { new: true, session },
+    ).populate('property');
+
+    if (!updatedReservation) {
+      throw new ApiError(
+        StatusCodes.INTERNAL_SERVER_ERROR,
+        'Failed to update reservation',
+      );
+    }
+
+    // Update wallet balance after completion
+    if (
+      payload.status === ReservationStatus.Completed &&
+      existingReservation.status !== ReservationStatus.Completed
+    ) {
+      const transaction = await Transaction.findOne({
+        reference: {
+          type: TransactionReferenceType.Reservation,
+          id: id,
+        },
+        type: TransactionType.Payment,
+        isPaid: true,
+      }).session(session);
+
+      if (!transaction) {
+        throw new ApiError(
+          StatusCodes.NOT_FOUND,
+          'Paid transaction not found for this reservation',
+        );
+      }
+
+      const wallet = await Wallet.findOneAndUpdate(
+        { user: (updatedReservation.property as any).provider },
+        {
+          $inc: {
+            availableBalance: transaction.netAmount,
+            pendingBalance: -transaction.netAmount,
+          },
+        },
+        { new: true, session },
+      );
+
+      if (!wallet) {
+        throw new ApiError(StatusCodes.NOT_FOUND, 'Wallet not found');
+      }
+    }
+
+    // 2. Commit the transaction if everything passes successfully
+    await session.commitTransaction();
+    return updatedReservation;
+  } catch (error) {
+    // 3. Roll back any database updates made during this block if an error hits
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    // 4. Always close the session to free up the DB connection pool
+    await session.endSession();
   }
-  return result;
 };
 
 // -------------- delete reservation --------------
