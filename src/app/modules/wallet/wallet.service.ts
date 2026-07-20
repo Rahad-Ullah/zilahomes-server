@@ -81,11 +81,16 @@ const connectPayoutMethodService = async (payload: IWallet) => {
     updateQuery[`gatewayBankInfo.${provider}`] = providerBankData;
   }
 
-  const wallet = await Wallet.findOneAndUpdate(
-    { user },
-    { $set: updateQuery },
-    { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true },
-  );
+  let wallet;
+  if (existingWallet) {
+    wallet = await Wallet.findOneAndUpdate(
+      { user },
+      { $set: updateQuery },
+      { new: true, runValidators: true },
+    );
+  } else {
+    wallet = await Wallet.create(payload);
+  }
 
   return { wallet, onboardingUrl };
 };
