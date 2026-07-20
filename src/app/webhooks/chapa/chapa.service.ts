@@ -224,7 +224,6 @@ const onPayoutSuccess = async (payload: any) => {
     amount,
     charge,
     reference,
-    bank_name,
     status,
     created_at,
   } = payload;

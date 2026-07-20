@@ -17,6 +17,9 @@ import {
   TransactionType,
 } from '../transaction/transaction.constants';
 import { CurrencyHelper } from '../../../helpers/currencyHelper';
+import { emailTemplate } from '../../../shared/emailTemplate';
+import { emailHelper } from '../../../helpers/emailHelper';
+import { logger } from '../../../shared/logger';
 
 // --------------- connect payout method service ---------------
 const connectPayoutMethodService = async (payload: IWallet) => {
@@ -70,7 +73,6 @@ const connectPayoutMethodService = async (payload: IWallet) => {
   const providerBankData = payload.gatewayBankInfo?.[provider];
   const updateQuery: Record<string, any> = {
     provider,
-    currency,
     status:
       provider === PayoutProvider.CHAPA
         ? WalletStatus.ACTIVE
@@ -96,7 +98,7 @@ const connectPayoutMethodService = async (payload: IWallet) => {
 };
 
 // -------------- withdraw/payout service --------------
-const payoutMoneyService = async (userId: string, amount: number) => {
+const payoutMoneyService = async (userId: string, amountUSD: number) => {
   // check if wallet exists
   const wallet = await Wallet.findOne({ user: userId });
   if (!wallet) {
@@ -115,7 +117,7 @@ const payoutMoneyService = async (userId: string, amount: number) => {
   }
 
   // check if amount is greater than wallet available balance
-  if (amount > wallet.availableBalance) {
+  if (amountUSD > wallet.availableBalance) {
     throw new ApiError(
       StatusCodes.BAD_REQUEST,
       'Insufficient available balance',
@@ -125,10 +127,25 @@ const payoutMoneyService = async (userId: string, amount: number) => {
   // check gateway provider and payout
   const txnId = `ZILA_PAYOUT-${wallet._id}-${Date.now()}`;
   if (wallet.provider === PayoutProvider.CHAPA) {
+    // convert amount to ETB
+    const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
+    const amountETB = amountUSD * exchangeRate;
     // check platform chapa balance
-    const balance = await chapaHelper.checkChapaBalance(SupportedCurrency.USD);
-    if (balance < amount) {
-      //! send notification to the admins
+    const platformBalanceETB = await chapaHelper.checkChapaBalance(
+      SupportedCurrency.ETB,
+    );
+    if (platformBalanceETB < amountETB) {
+      // send notification to the admins
+      const template = emailTemplate.lowBalanceWarning({
+        adminEmail: config.super_admin.email as string,
+        gatewayName: 'Chapa',
+        currentBalance: platformBalanceETB,
+        requiredBalance: amountETB,
+        currency: SupportedCurrency.ETB,
+      });
+      emailHelper.sendEmail(template).catch(err => {
+        logger.error('Failed to send low balance email to admin:', err);
+      });
       throw new ApiError(
         StatusCodes.BAD_REQUEST,
         'We have insufficient available balance. Please try again later.',
@@ -141,8 +158,7 @@ const payoutMoneyService = async (userId: string, amount: number) => {
         'Chapa bank routing and account information is missing.',
       );
     }
-    const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
-    const amountETB = amount * exchangeRate;
+
     const chapaResponse = await chapa.transfer({
       account_name: bankInfo?.accountName,
       account_number: bankInfo?.accountNumber,
@@ -162,8 +178,18 @@ const payoutMoneyService = async (userId: string, amount: number) => {
     const availableBalance = balance.available.find(
       item => item.currency === wallet.currency,
     );
-    if (availableBalance && availableBalance.amount < amount) {
-      //! send notification to the admins
+    if (availableBalance && availableBalance.amount < amountUSD) {
+      // send notification to the admins
+      const template = emailTemplate.lowBalanceWarning({
+        adminEmail: config.super_admin.email as string,
+        gatewayName: 'Stripe',
+        currentBalance: availableBalance.amount,
+        requiredBalance: amountUSD,
+        currency: SupportedCurrency.USD,
+      });
+      emailHelper.sendEmail(template).catch(err => {
+        logger.error('Failed to send low balance email to admin:', err);
+      });
       throw new ApiError(
         StatusCodes.BAD_REQUEST,
         'We have insufficient available balance. Please try again later.',
@@ -179,7 +205,7 @@ const payoutMoneyService = async (userId: string, amount: number) => {
     }
     try {
       await stripe.transfers.create({
-        amount,
+        amount: amountUSD,
         currency: wallet.currency,
         destination: bankInfo.stripeAccountId,
         metadata: { txnId, userId, walletId: wallet._id.toString() },
@@ -194,7 +220,7 @@ const payoutMoneyService = async (userId: string, amount: number) => {
   const transaction = await Transaction.create({
     user: userId,
     type: TransactionType.Payout,
-    amount,
+    amount: amountUSD,
     reference: {
       type: TransactionReferenceType.Wallet,
       id: wallet._id,

@@ -16,7 +16,7 @@ import {
 import { Wallet } from '../../modules/wallet/wallet.model';
 
 // ----------------- on checkout session completed -----------------
-export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
+const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
   const session = event.data.object as Stripe.Checkout.Session;
 
   // 1. Extract custom metadata
@@ -104,7 +104,7 @@ export const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
 };
 
 // ----------------- on async payment failed -----------------
-export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
+const onAsyncPaymentFailed = async (event: Stripe.Event) => {
   const session = event.data.object as Stripe.Checkout.Session;
   const paymentIntentId = session.payment_intent as string;
   const paymentIntent = await stripe.paymentIntents.retrieve(paymentIntentId, {
@@ -186,7 +186,7 @@ export const onAsyncPaymentFailed = async (event: Stripe.Event) => {
 };
 
 // ----------------- on checkout session expired -----------------
-export const onCheckoutSessionExpired = async (event: Stripe.Event) => {
+const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   const session = event.data.object as Stripe.Checkout.Session;
   const paymentIntentId = session.payment_intent as string;
 

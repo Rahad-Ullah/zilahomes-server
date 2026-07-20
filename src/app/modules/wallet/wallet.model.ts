@@ -52,43 +52,43 @@ const walletSchema = new Schema<IWallet, WalletModel>(
       type: String,
       enum: Object.values(PayoutProvider),
       default: null,
-      validate: {
-        validator: function (value: PayoutProvider) {
-      const queryContext = this as any;
-      
-      // Check if getUpdate exists (it will during findOneAndUpdate)
-      if (typeof queryContext.getUpdate === 'function') {
-        const update = queryContext.getUpdate();
-        const currentUpdateData = update?.$set || update;
-        const currency = currentUpdateData?.currency;
+      //   validate: {
+      //     validator: function (value: PayoutProvider) {
+      //   const queryContext = this as any;
 
-        if (currency === SupportedCurrency.USD) {
-          return value === PayoutProvider.STRIPE;
-        }
-        if (currency === SupportedCurrency.ETB) {
-          return value === PayoutProvider.CHAPA;
-        }
-        return false;
-      }
+      //   // Check if getUpdate exists (it will during findOneAndUpdate)
+      //   if (typeof queryContext.getUpdate === 'function') {
+      //     const update = queryContext.getUpdate();
+      //     const currentUpdateData = update?.$set || update;
+      //     const currency = currentUpdateData?.currency;
 
-      // Fallback for regular .save() invocations where 'this' actually is the document
-      const docContext = this as any;
-      if (docContext.currency === SupportedCurrency.USD) {
-        return value === PayoutProvider.STRIPE;
-      }
-      if (docContext.currency === SupportedCurrency.ETB) {
-        return value === PayoutProvider.CHAPA;
-      }
-      return false;
-    },
-        message:
-          'Currency/Provider mismatch! STRIPE requires USD and CHAPA requires ETB.',
-      },
+      //     if (currency === SupportedCurrency.USD) {
+      //       return value === PayoutProvider.STRIPE;
+      //     }
+      //     if (currency === SupportedCurrency.ETB) {
+      //       return value === PayoutProvider.CHAPA;
+      //     }
+      //     return false;
+      //   }
+
+      //   // Fallback for regular .save() invocations where 'this' actually is the document
+      //   const docContext = this as any;
+      //   if (docContext.currency === SupportedCurrency.USD) {
+      //     return value === PayoutProvider.STRIPE;
+      //   }
+      //   if (docContext.currency === SupportedCurrency.ETB) {
+      //     return value === PayoutProvider.CHAPA;
+      //   }
+      //   return false;
+      // },
+      //     message:
+      //       'Currency/Provider mismatch! STRIPE requires USD and CHAPA requires ETB.',
+      //   },
     },
     currency: {
       type: String,
       enum: Object.values(SupportedCurrency),
-      default: null,
+      default: SupportedCurrency.USD,
     },
     availableBalance: {
       type: Number,
