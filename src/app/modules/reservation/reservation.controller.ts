@@ -24,6 +24,7 @@ const updateReservation = catchAsync(async (req: Request, res: Response) => {
   const result = await ReservationServices.updateReservation(
     req.params.id as string,
     req.body,
+    req.user.id,
   );
 
   sendResponse(res, {
