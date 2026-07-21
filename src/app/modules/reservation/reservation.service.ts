@@ -13,6 +13,7 @@ import { TransactionServices } from '../transaction/transaction.service';
 import {
   TransactionGateway,
   TransactionReferenceType,
+  TransactionStatus,
   TransactionType,
 } from '../transaction/transaction.constants';
 import { sendNotifications } from '../../../helpers/notificationHelper';
@@ -22,6 +23,7 @@ import { Transaction } from '../transaction/transaction.model';
 import { ReservationStatus } from './reservation.constants';
 import { Wallet } from '../wallet/wallet.model';
 import { IProperty } from '../property/property.interface';
+import { CurrencyHelper } from '../../../helpers/currencyHelper';
 
 // -------------- create reservation --------------
 const createReservation = async (
@@ -178,7 +180,8 @@ const updateReservation = async (
     }
 
     // Update wallet balance after completion
-    if (payload.status === ReservationStatus.Completed &&
+    if (
+      payload.status === ReservationStatus.Completed &&
       existingReservation.status !== ReservationStatus.Completed
     ) {
       const transaction = await Transaction.findOne({
@@ -214,7 +217,8 @@ const updateReservation = async (
     }
 
     // refund if reservation is cancelled
-    if (payload.status === ReservationStatus.Cancelled &&
+    if (
+      payload.status === ReservationStatus.Cancelled &&
       existingReservation.status !== ReservationStatus.Cancelled
     ) {
       const transaction = await Transaction.findOne({
@@ -223,61 +227,64 @@ const updateReservation = async (
           id: id,
         },
         type: TransactionType.Payment,
-        isPaid: true,
       }).session(session);
 
-      if (!transaction) {
-        throw new ApiError(
-          StatusCodes.NOT_FOUND,
-          'Paid transaction not found for this reservation',
-        );
-      }
+      if (transaction?.isPaid) {
+        const calculatedRefundAmountUSD =
+          transaction.status === TransactionStatus.Pending
+            ? transaction.amount
+            : transaction.netAmount;
 
-      // initiate refund to chapa/stripe
-      if (transaction.gateway === TransactionGateway.Stripe) {
-        await TransactionServices.refundStripePayment({
-          paymentIntentId: transaction.gatewayReferenceId,
-          amount: transaction.amount,
-          reason: 'requested_by_customer',
-          metadata: {
-            userId: property.provider.toString(),
-            referenceType: TransactionReferenceType.Reservation,
-            referenceId: id,
-            transactionId: transaction._id.toString(),
+        const exchangeRate = await CurrencyHelper.getExchangeRate('ETB');
+        const calculatedRefundAmountETB =
+          calculatedRefundAmountUSD * exchangeRate;
+
+        // initiate refund to chapa/stripe
+        if (transaction.gateway === TransactionGateway.Stripe) {
+          await TransactionServices.refundStripePayment({
+            paymentIntentId: transaction.gatewayReferenceId,
+            amount: calculatedRefundAmountUSD,
+            reason: 'requested_by_customer',
+            metadata: {
+              userId: property.provider.toString(),
+              referenceType: TransactionReferenceType.Reservation,
+              referenceId: id,
+              transactionId: transaction._id.toString(),
+            },
+          });
+        } else if (transaction.gateway === TransactionGateway.Chapa) {
+          await TransactionServices.refundChapaPayment({
+            txRef: transaction.gatewayReferenceId,
+            amount: calculatedRefundAmountETB,
+            reason: 'requested_by_customer',
+            meta: {
+              userId: property.provider.toString(),
+              referenceType: TransactionReferenceType.Reservation,
+              referenceId: id,
+              transactionId: transaction._id.toString(),
+            },
+          });
+        }
+
+        const refundTransaction = await Transaction.create({
+          user: userId,
+          reference: {
+            type: TransactionReferenceType.Reservation,
+            id: id,
           },
+          type: TransactionType.Refund,
+          gateway: transaction.gateway,
+          gatewayReferenceId: transaction.gatewayReferenceId,
+          amount: calculatedRefundAmountUSD,
+          netAmount: calculatedRefundAmountUSD,
         });
-      } else if (transaction.gateway === TransactionGateway.Chapa) {
-        await TransactionServices.refundChapaPayment({
-          txRef: transaction.gatewayReferenceId,
-          amount: transaction.netAmount,
-          reason: 'requested_by_customer',
-          meta: {
-            userId: property.provider.toString(),
-            referenceType: TransactionReferenceType.Reservation,
-            referenceId: id,
-            transactionId: transaction._id.toString(),
-          },
-        });
-      }
 
-      const refundTransaction = await Transaction.create({
-        user: userId,
-        reference: {
-          type: TransactionReferenceType.Reservation,
-          id: id,
-        },
-        type: TransactionType.Refund,
-        gateway: transaction.gateway,
-        gatewayReferenceId: transaction.gatewayReferenceId,
-        amount: transaction.netAmount,
-        netAmount: transaction.netAmount,
-      });
-
-      if (!refundTransaction) {
-        throw new ApiError(
-          StatusCodes.INTERNAL_SERVER_ERROR,
-          'Failed to create refund transaction',
-        );
+        if (!refundTransaction) {
+          throw new ApiError(
+            StatusCodes.INTERNAL_SERVER_ERROR,
+            'Failed to create refund transaction',
+          );
+        }
       }
     }
 

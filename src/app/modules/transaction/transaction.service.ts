@@ -145,12 +145,18 @@ const refundStripePayment = async ({
   };
 }) => {
   try {
-    const result = await stripe.refunds.create({
-      payment_intent: paymentIntentId,
-      amount,
-      reason,
-      metadata,
-    });
+    const result = await stripe.refunds.create(
+      {
+        payment_intent: paymentIntentId,
+        amount,
+        reason,
+        metadata,
+      },
+      {
+        // Guarantees this specific refund is executed ONLY ONCE
+        idempotencyKey: `refund_${paymentIntentId}_${amount}`,
+      },
+    );
     return result;
   } catch (error: any) {
     console.error('Stripe API Error on refund:', error);

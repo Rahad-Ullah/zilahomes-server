@@ -14,6 +14,7 @@ import {
   SupportedCurrency,
 } from '../../modules/wallet/wallet.constants';
 import { Wallet } from '../../modules/wallet/wallet.model';
+import { sendNotifications } from '../../../helpers/notificationHelper';
 
 // ----------------- on checkout session completed -----------------
 const onCheckoutSessionCompleted = async (event: Stripe.Event) => {
@@ -276,6 +277,124 @@ const onCheckoutSessionExpired = async (event: Stripe.Event) => {
   }
 };
 
+// ----------------- on refund success -----------------
+const onRefundSuccess = async (event: Stripe.Event) => {
+  const charge = event.data.object as Stripe.Charge;
+  const paymentIntentId = charge.payment_intent as string;
+
+  const { userId, referenceType, transactionId } = charge.metadata || {};
+
+  if (!paymentIntentId) {
+    console.error(
+      `[Stripe Webhook Error] Missing payment_intent in refund charge: ${charge.id}`,
+    );
+    return;
+  }
+
+  try {
+    // 1. Find the original payment transaction
+    const transaction = await Transaction.findById(transactionId);
+
+    if (!transaction) {
+      console.error(
+        `[Stripe Webhook Error] Original transaction not found for payment_intent: ${paymentIntentId}`,
+      );
+      return;
+    }
+
+    // 2. Update the transaction status and refund fields
+    const updatedTransaction = await Transaction.findByIdAndUpdate(
+      transaction._id,
+      {
+        $set: {
+          status: TransactionStatus.Completed,
+          isPaid: true,
+          paidAt: new Date(),
+        },
+      },
+      { new: true },
+    );
+
+    // 3. Reverse Fulfillment Logic (Release the held resource)
+    switch (referenceType) {
+      case TransactionReferenceType.Reservation:
+        await Wallet.findOneAndUpdate(
+          { user: userId },
+          { $inc: { pendingBalance: -transaction.amount } },
+        )
+        break;
+      default:
+        break;
+    }
+
+    console.log(
+      `[Stripe Webhook Success][${event.type}] Transaction ${transaction._id} marked as ${updatedTransaction?.status}. Total refunded: ${updatedTransaction?.amount}.`,
+    );
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to process refund success for payment_intent ${paymentIntentId}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
+// ----------------- on refund failed -----------------
+const onRefundFailed = async (event: Stripe.Event) => {
+  // 1. The event object for refund failures is a Stripe.Refund
+  const refund = event.data.object as Stripe.Refund;
+  const paymentIntentId = refund.payment_intent as string;
+
+  const { transactionId } = refund.metadata || {};
+
+  if (!paymentIntentId) {
+    console.error(
+      `[Stripe Webhook Error] Missing payment_intent in failed refund: ${refund.id}`,
+    );
+    return;
+  }
+
+  // Reason why the refund failed (e.g., 'expired_or_canceled_card', 'insufficient_funds')
+  const failureReason = refund.failure_reason || 'Unknown reason';
+
+  try {
+    // 2. Find the original payment transaction
+    const transaction = await Transaction.exists({ _id: transactionId });
+
+    if (!transaction) {
+      console.error(
+        `[Stripe Webhook Error] Original transaction not found for payment_intent: ${paymentIntentId}`,
+      );
+      return;
+    }
+
+    // 3. Update transaction status to reflect the refund failure
+    await Transaction.findByIdAndUpdate(
+      transaction._id,
+      {
+        $set: {
+          status: TransactionStatus.Failed,
+          isPaid: false, 
+        },
+      },
+      { new: true },
+    );
+
+    console.error(
+      `[Stripe Webhook Alert][${event.type}] Refund ${refund.id} FAILED for transaction ${transaction._id}. Reason: ${failureReason}`,
+    );
+
+    // 4. Optionally: Alert admin to intervene manually
+
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to process refund failure for payment_intent ${paymentIntentId}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
 // ----------------- on account updated -----------------
 const onAccountUpdated = async (event: Stripe.Event) => {
   const {
@@ -470,6 +589,8 @@ export const StripeWebhookServices = {
   onCheckoutSessionCompleted,
   onAsyncPaymentFailed,
   onCheckoutSessionExpired,
+  onRefundSuccess,
+  onRefundFailed,
   onAccountUpdated,
   onTransferCreated,
   onTransferReversed,

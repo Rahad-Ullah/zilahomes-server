@@ -226,15 +226,101 @@ const onChargeFailed = async (payload: any) => {
   }
 };
 
+// ---------------- on refund updated ----------------
+const onRefundUpdated = async (payload: any) => {
+  const { tx_ref, status, payment_method, created_at, meta } = payload;
+
+  const { userId, referenceType, transactionId } = meta || {};
+
+  if (!tx_ref || !userId || !referenceType || !transactionId) {
+    console.error(
+      `[Chapa Webhook Error] Missing crucial metadata in refund payload:`,
+      payload,
+    );
+    return;
+  }
+
+  // 1. Determine if the refund succeeded or failed/reversed
+  const isSuccess = status === 'refunded';
+  const isFailed = status === 'reversed' || status === 'failed';
+
+  try {
+    // 2. Find transaction via DB using tx_ref (or payload.meta.transactionId if available)
+    const transaction = await Transaction.findById(transactionId);
+
+    if (!transaction) {
+      console.error(
+        `[Chapa Webhook Error] Original transaction not found for tx_ref: ${tx_ref}`,
+      );
+      return;
+    }
+
+    // -------------------------------------------------------------
+    // CASE A: REFUND SUCCESS
+    // -------------------------------------------------------------
+    if (isSuccess) {
+      await Transaction.findByIdAndUpdate(transaction._id, {
+        $set: {
+          paymentMethod: payment_method || transaction.paymentMethod,
+          status: TransactionStatus.Completed,
+          isPaid: true,
+          paidAt: new Date(created_at || Date.now()),
+        },
+      });
+
+      // Deduction/Fulfillment reversal logic
+      switch (referenceType) {
+        case TransactionReferenceType.Reservation:
+          await Wallet.findOneAndUpdate(
+            { user: userId },
+            {
+              $inc: {
+                pendingBalance: -transaction.amount,
+              },
+            },
+          );
+      }
+
+      console.log(
+        `[Chapa Webhook Success] Transaction ${transaction._id} marked as REFUNDED. Total refunded: $${transaction.amount} USD`,
+      );
+      return;
+    }
+
+    // -------------------------------------------------------------
+    // CASE B: REFUND FAILED / REVERSED
+    // -------------------------------------------------------------
+    if (isFailed) {
+      await Transaction.findByIdAndUpdate(transaction._id, {
+        $set: {
+          status: TransactionStatus.Failed,
+          isPaid: false,
+        },
+      });
+
+      console.error(
+        `[Chapa Webhook Alert] Refund FAILED/REVERSED for transaction ${transaction._id} (tx_ref: ${tx_ref}). Status: ${status}`,
+      );
+
+      // Optional: Send alert to admin queue for manual processing/bank wire
+      return;
+    }
+
+    console.warn(
+      `[Chapa Webhook Warning] Unrecognized refund status "${status}" for tx_ref: ${tx_ref}`,
+    );
+  } catch (error: any) {
+    console.error(
+      `[Database Error] Failed to process Chapa refund webhook for tx_ref ${tx_ref}:`,
+      error.message,
+    );
+    throw error;
+  }
+};
+
 // ---------------- on payout success ----------------
 const onPayoutSuccess = async (payload: any) => {
-  const {
-    amount,
-    charge,
-    reference,
-    status,
-    created_at,
-  } = payload;
+  const { amount, charge, reference, status, created_at } = payload;
 
   // 1. Deconstruct the custom reference pattern safely
   // Since Chapa Payouts do not traditionally pass a 'meta' object back in webhooks,
@@ -255,10 +341,10 @@ const onPayoutSuccess = async (payload: any) => {
   const totalAmountUSD = totalAmountETB / exchangeRate;
   const gatewayFeeETB = parseFloat(charge) || 0;
   const gatewayFeeUSD = gatewayFeeETB / exchangeRate;
-  
+
   // For a payout, the Net Amount sent to the host's wallet is the requested amount.
   // The gateway fee is absorbed by the platform's main operational Chapa balance.
-  const netAmount = totalAmountUSD; 
+  const netAmount = totalAmountUSD;
   const isPaid = status === 'success';
 
   try {
@@ -293,11 +379,12 @@ const onPayoutSuccess = async (payload: any) => {
         $inc: {
           availableBalance: -netAmount,
         },
-      })
-      
-      console.log(`[Fulfillment Success] Wallet ${walletId} funded successfully.`);
-    }
+      });
 
+      console.log(
+        `[Fulfillment Success] Wallet ${walletId} funded successfully.`,
+      );
+    }
   } catch (error: any) {
     console.error(
       `[Database Error] Failed to log Chapa ledger payout transaction for reference ${reference}:`,
@@ -309,13 +396,7 @@ const onPayoutSuccess = async (payload: any) => {
 
 // ---------------- on payout failed ----------------
 const onPayoutFailed = async (payload: any) => {
-  const {
-    amount,
-    charge,
-    reference,
-    status,
-    created_at,
-  } = payload;
+  const { amount, charge, reference, status, created_at } = payload;
 
   // 1. Deconstruct the custom reference pattern safely
   const referenceParts = reference?.split('-') || [];
@@ -334,8 +415,8 @@ const onPayoutFailed = async (payload: any) => {
   const totalAmountUSD = totalAmountETB / exchangeRate;
   const gatewayFeeETB = parseFloat(charge) || 0;
   const gatewayFeeUSD = gatewayFeeETB / exchangeRate;
-  
-  const netAmount = totalAmountUSD; 
+
+  const netAmount = totalAmountUSD;
 
   try {
     // 3. Log or update the Failed Payout Transaction document inside your MongoDB ledger
@@ -364,7 +445,7 @@ const onPayoutFailed = async (payload: any) => {
     );
 
     // 4. Trigger Payout Failure Recovery Logic
-    // NOTE: If you deduct the money from the wallet *before* sending to Chapa (Escrow model), 
+    // NOTE: If you deduct the money from the wallet *before* sending to Chapa (Escrow model),
     // you must uncomment the block below to refund their money back into their balance!
     /*
     await Wallet.findByIdAndUpdate(walletId, {
@@ -374,7 +455,6 @@ const onPayoutFailed = async (payload: any) => {
     });
     console.log(`[Reversal Success] Wallet ${walletId} balance restored due to payout failure.`);
     */
-
   } catch (error: any) {
     console.error(
       `[Database Error] Failed to log Chapa ledger payout failure for reference ${reference}:`,
@@ -387,6 +467,7 @@ const onPayoutFailed = async (payload: any) => {
 export const ChapaWebhookServices = {
   onChargeSuccess,
   onChargeFailed,
+  onRefundUpdated,
   onPayoutSuccess,
   onPayoutFailed,
 };

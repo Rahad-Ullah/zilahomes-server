@@ -6,4 +6,5 @@ export enum NotificationType {
   Consultation = 'consultation',
   KycRequest = 'kyc_request',
   KycReview = 'kyc_review',
+  RefundFailed = 'refund_failed',
 }
