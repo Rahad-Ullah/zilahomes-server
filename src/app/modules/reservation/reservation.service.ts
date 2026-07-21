@@ -11,6 +11,7 @@ import {
 import { User } from '../user/user.model';
 import { TransactionServices } from '../transaction/transaction.service';
 import {
+  TransactionGateway,
   TransactionReferenceType,
   TransactionType,
 } from '../transaction/transaction.constants';
@@ -20,6 +21,7 @@ import mongoose, { Types } from 'mongoose';
 import { Transaction } from '../transaction/transaction.model';
 import { ReservationStatus } from './reservation.constants';
 import { Wallet } from '../wallet/wallet.model';
+import { IProperty } from '../property/property.interface';
 
 // -------------- create reservation --------------
 const createReservation = async (
@@ -143,17 +145,22 @@ const createReservation = async (
 const updateReservation = async (
   id: string,
   payload: IReservation,
+  userId: string,
 ): Promise<IReservation> => {
   // 1. Start the database session and transaction
   const session = await mongoose.startSession();
   session.startTransaction();
 
   try {
-    const existingReservation = await Reservation.findById(id)
-      .select('status')
-      .session(session);
+    const existingReservation = await Reservation.findById(id).session(session);
     if (!existingReservation) {
       throw new ApiError(StatusCodes.NOT_FOUND, 'Reservation not found');
+    }
+    if (payload.status === existingReservation.status) {
+      throw new ApiError(
+        StatusCodes.BAD_REQUEST,
+        `Reservation is already ${existingReservation.status}`,
+      );
     }
 
     const updatedReservation = await Reservation.findByIdAndUpdate(
@@ -161,6 +168,7 @@ const updateReservation = async (
       payload,
       { new: true, session },
     ).populate('property');
+    const property = updatedReservation?.property as unknown as IProperty;
 
     if (!updatedReservation) {
       throw new ApiError(
@@ -170,8 +178,7 @@ const updateReservation = async (
     }
 
     // Update wallet balance after completion
-    if (
-      payload.status === ReservationStatus.Completed &&
+    if (payload.status === ReservationStatus.Completed &&
       existingReservation.status !== ReservationStatus.Completed
     ) {
       const transaction = await Transaction.findOne({
@@ -205,6 +212,90 @@ const updateReservation = async (
         throw new ApiError(StatusCodes.NOT_FOUND, 'Wallet not found');
       }
     }
+
+    // refund if reservation is cancelled
+    if (payload.status === ReservationStatus.Cancelled &&
+      existingReservation.status !== ReservationStatus.Cancelled
+    ) {
+      const transaction = await Transaction.findOne({
+        reference: {
+          type: TransactionReferenceType.Reservation,
+          id: id,
+        },
+        type: TransactionType.Payment,
+        isPaid: true,
+      }).session(session);
+
+      if (!transaction) {
+        throw new ApiError(
+          StatusCodes.NOT_FOUND,
+          'Paid transaction not found for this reservation',
+        );
+      }
+
+      // initiate refund to chapa/stripe
+      if (transaction.gateway === TransactionGateway.Stripe) {
+        await TransactionServices.refundStripePayment({
+          paymentIntentId: transaction.gatewayReferenceId,
+          amount: transaction.amount,
+          reason: 'requested_by_customer',
+          metadata: {
+            userId: property.provider.toString(),
+            referenceType: TransactionReferenceType.Reservation,
+            referenceId: id,
+            transactionId: transaction._id.toString(),
+          },
+        });
+      } else if (transaction.gateway === TransactionGateway.Chapa) {
+        await TransactionServices.refundChapaPayment({
+          txRef: transaction.gatewayReferenceId,
+          amount: transaction.netAmount,
+          reason: 'requested_by_customer',
+          meta: {
+            userId: property.provider.toString(),
+            referenceType: TransactionReferenceType.Reservation,
+            referenceId: id,
+            transactionId: transaction._id.toString(),
+          },
+        });
+      }
+
+      const refundTransaction = await Transaction.create({
+        user: userId,
+        reference: {
+          type: TransactionReferenceType.Reservation,
+          id: id,
+        },
+        type: TransactionType.Refund,
+        gateway: transaction.gateway,
+        gatewayReferenceId: transaction.gatewayReferenceId,
+        amount: transaction.netAmount,
+        netAmount: transaction.netAmount,
+      });
+
+      if (!refundTransaction) {
+        throw new ApiError(
+          StatusCodes.INTERNAL_SERVER_ERROR,
+          'Failed to create refund transaction',
+        );
+      }
+    }
+
+    // send notification email to the host and customer
+    [existingReservation.customer, property.provider].forEach(user => {
+      sendNotifications({
+        type: NotificationType.Reservation,
+        receiver: user as unknown as Types.ObjectId,
+        title: `Reservation ${payload.status}`,
+        message: `Your reservation for ${property.title} has been ${payload.status}`,
+        referenceId: id,
+      }).catch(error => {
+        console.error(
+          'Failed to send background notification on reservation:',
+          error,
+        );
+      });
+    });
 
     // 2. Commit the transaction if everything passes successfully
     await session.commitTransaction();

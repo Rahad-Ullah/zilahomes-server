@@ -19,12 +19,19 @@ import { chapa } from '../../../config/chapa';
 // ------------- create Stripe checkout session ----------------
 const createStripeCheckoutSession = async (
   user: IUser,
-  payload: { amount: number; currency: string; reference: { type: TransactionReferenceType; id: string } }
+  payload: {
+    amount: number;
+    currency: string;
+    reference: { type: TransactionReferenceType; id: string };
+  },
 ) => {
   const { amount, currency, reference } = payload;
 
   if (!amount || !currency || !reference) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Amount, currency, and reference are required');
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Amount, currency, and reference are required',
+    );
   }
 
   const session = await stripe.checkout.sessions.create({
@@ -65,17 +72,26 @@ const createStripeCheckoutSession = async (
 
 // ------------- create Chapa checkout session ----------------
 const createChapaCheckoutSession = async (
-  user: IUser, 
-  payload: { amount: number; currency: string; reference: { type: TransactionReferenceType; id: string } }
+  user: IUser,
+  payload: {
+    amount: number;
+    currency: string;
+    reference: { type: TransactionReferenceType; id: string };
+  },
 ) => {
   const { amount, currency, reference } = payload;
 
   if (!amount || !currency || !reference) {
-    throw new ApiError(StatusCodes.BAD_REQUEST, 'Amount, currency, and reference are required');
+    throw new ApiError(
+      StatusCodes.BAD_REQUEST,
+      'Amount, currency, and reference are required',
+    );
   }
 
   // Use the SDK's utility method to generate a clean, secure tx_ref string
-  const txRef = chapa.genTxRef({ prefix: `ZILA_${reference.type.toUpperCase()}` });
+  const txRef = chapa.genTxRef({
+    prefix: `ZILA_${reference.type.toUpperCase()}`,
+  });
 
   try {
     // The SDK takes care of the internal endpoint URL structuring
@@ -106,7 +122,69 @@ const createChapaCheckoutSession = async (
       gateway: TransactionGateway.Chapa,
     };
   } catch (error: any) {
-    console.error("Chapa API Error:", error);
+    console.error('Chapa API Error:', error);
+    throw error;
+  }
+};
+
+// ------------- refund stripe payment ----------------
+const refundStripePayment = async ({
+  paymentIntentId,
+  amount,
+  reason,
+  metadata,
+}: {
+  paymentIntentId: string;
+  amount: number;
+  reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer';
+  metadata?: {
+    userId: string;
+    referenceType: TransactionReferenceType;
+    referenceId: string;
+    transactionId: string;
+  };
+}) => {
+  try {
+    const result = await stripe.refunds.create({
+      payment_intent: paymentIntentId,
+      amount,
+      reason,
+      metadata,
+    });
+    return result;
+  } catch (error: any) {
+    console.error('Stripe API Error on refund:', error);
+    throw error;
+  }
+};
+
+// ------------- refund chapa payment ----------------
+const refundChapaPayment = async ({
+  txRef,
+  amount,
+  meta,
+  reason,
+}: {
+  txRef: string;
+  amount: number;
+  meta?: {
+    userId: string;
+    referenceType: TransactionReferenceType;
+    referenceId: string;
+    transactionId: string;
+  };
+  reason?: string;
+}) => {
+  try {
+    const result = await chapa.refund({
+      tx_ref: txRef,
+      amount: amount.toString(),
+      meta,
+      reason,
+    });
+    return result;
+  } catch (error: any) {
+    console.error('Chapa API Error on refund:', error);
     throw error;
   }
 };
@@ -149,8 +227,14 @@ const getSingleTransaction = async (id: string) => {
 };
 
 // ------------- get transactions by user id ----------------
-const getTransactionsByUserId = async (userId: string, query: Record<string, unknown>) => {
-  const transactionQuery = new QueryBuilder(Transaction.find({ user: userId }), query)
+const getTransactionsByUserId = async (
+  userId: string,
+  query: Record<string, unknown>,
+) => {
+  const transactionQuery = new QueryBuilder(
+    Transaction.find({ user: userId }),
+    query,
+  )
     .filter()
     .sort()
     .paginate()
@@ -165,15 +249,20 @@ const getTransactionsByUserId = async (userId: string, query: Record<string, unk
 };
 
 // ------------- get transactions by host id ----------------
-const getTransactionsByHostId = async (hostId: string, query: Record<string, unknown>) => {
+const getTransactionsByHostId = async (
+  hostId: string,
+  query: Record<string, unknown>,
+) => {
   const properties = await Property.find({
-      provider: query.host,
-      isDeleted: false,
-    }).select('_id');
-    const reservations = await Reservation.find({
-      property: { $in: properties.map(property => property._id) },
-    }).select('_id');
-    const filter = { 'reference.id': { $in: reservations.map(reservation => reservation._id) } }
+    provider: query.host,
+    isDeleted: false,
+  }).select('_id');
+  const reservations = await Reservation.find({
+    property: { $in: properties.map(property => property._id) },
+  }).select('_id');
+  const filter = {
+    'reference.id': { $in: reservations.map(reservation => reservation._id) },
+  };
   const transactionQuery = new QueryBuilder(Transaction.find(filter), query)
     .filter()
     .sort()
@@ -212,9 +301,11 @@ const getAllTransactions = async (query: Record<string, unknown>) => {
     const reservations = await Reservation.find({
       property: { $in: properties.map(property => property._id) },
     }).select('_id');
-    filter['reference.id'] = { $in: reservations.map(reservation => reservation._id) }
+    filter['reference.id'] = {
+      $in: reservations.map(reservation => reservation._id),
+    };
   }
-  
+
   const transactionQuery = new QueryBuilder(Transaction.find(filter), query)
     .filter(['host'])
     .sort()
@@ -232,6 +323,8 @@ const getAllTransactions = async (query: Record<string, unknown>) => {
 export const TransactionServices = {
   createStripeCheckoutSession,
   createChapaCheckoutSession,
+  refundStripePayment,
+  refundChapaPayment,
   updateTransactionStatus,
   getSingleTransaction,
   getTransactionsByUserId,

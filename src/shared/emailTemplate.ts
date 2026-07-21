@@ -1,7 +1,9 @@
+import { ReservationStatus } from '../app/modules/reservation/reservation.constants';
 import config from '../config';
 import {
   ICreateAccount,
   ILowBalanceWarning,
+  IReservationStatusEmail,
   IResetPassword,
 } from '../types/emailTemplate';
 
@@ -63,7 +65,10 @@ const resetPassword = (values: IResetPassword) => {
 
 // warning for low platform balance
 const lowBalanceWarning = (values: ILowBalanceWarning) => {
-  const missingAmount = Math.max(0, values.requiredBalance - values.currentBalance);
+  const missingAmount = Math.max(
+    0,
+    values.requiredBalance - values.currentBalance,
+  );
 
   const data = {
     to: values.adminEmail,
@@ -124,8 +129,122 @@ const lowBalanceWarning = (values: ILowBalanceWarning) => {
   return data;
 };
 
+const reservationStatusUpdate = (values: IReservationStatusEmail) => {
+  const statusConfig = {
+    [ReservationStatus.Confirmed]: {
+      subject: `Booking Confirmed! - ${values.propertyName}`,
+      badgeBg: '#F1913D',
+      accentColor: '#F1913D',
+      title: 'Your Reservation is Confirmed! 🎉',
+      message: `Great news! Your reservation for <strong>${values.propertyName}</strong> has been confirmed. We look forward to hosting you!`,
+    },
+    [ReservationStatus.Cancelled]: {
+      subject: `Reservation Cancelled - ${values.propertyName}`,
+      badgeBg: '#F1913D',
+      accentColor: '#F1913D',
+      title: 'Reservation Cancelled ❌',
+      message: `Your reservation for <strong>${values.propertyName}</strong> has been cancelled.`,
+    },
+    [ReservationStatus.Completed]: {
+      subject: `Successfully Checked In! - ${values.propertyName}`,
+      badgeBg: '#F1913D',
+      accentColor: '#F1913D',
+      title: 'Welcome! You’re All Checked In 🎉',
+      message: `You have successfully checked in at <strong>${values.propertyName}</strong>. We hope you enjoy your stay!`,
+    },
+  } as any;
+
+  const currentConfig = statusConfig[values.status];
+
+  const data = {
+    to: values.toEmail,
+    subject: currentConfig.subject,
+    html: `
+      <body
+          style="font-family: 'Trebuchet MS', sans-serif; background-color: #f9f9f9; margin: 50px; padding: 20px; color: #555;">
+          <div
+              style="width: 100%; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #fff; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); border-top: 4px solid ${currentConfig.accentColor};">
+              
+              <img src="${config.logo_url}" alt="Logo" style="display: block; margin: 0 auto 20px; width:150px" />
+              
+              <h2 style="color: ${currentConfig.accentColor}; font-size: 22px; margin-bottom: 10px; text-align: center;">
+                ${currentConfig.title}
+              </h2>
+
+              <!-- Status Badge -->
+              <div style="text-align: center; margin-bottom: 20px;">
+                <span style="background-color: ${currentConfig.badgeBg}; color: #ffffff; padding: 6px 16px; border-radius: 20px; font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">
+                  Status: ${values.status}
+                </span>
+              </div>
+              
+              <p style="font-size: 16px; line-height: 1.5; color: #333;">
+                Hello,
+              </p>
+              
+              <p style="font-size: 15px; line-height: 1.5; color: #555;">
+                ${currentConfig.message}
+              </p>
+
+              ${
+                values.status === ReservationStatus.Cancelled &&
+                values.cancellationReason
+                  ? `
+                  <div style="background-color: #FFEBEE; border-left: 4px solid #D32F2F; padding: 12px; margin: 15px 0; border-radius: 4px;">
+                    <p style="margin: 0; color: #C62828; font-size: 14px;">
+                      <strong>Reason:</strong> ${values.cancellationReason}
+                    </p>
+                  </div>
+                  `
+                  : ''
+              }
+
+              <!-- Reservation Details Card -->
+              <div style="background-color: #FFFBF7; border: 1px solid #FFE3CC; border-radius: 8px; padding: 20px; margin: 25px 0;">
+                  <h3 style="margin-top: 0; color: #F1913D; font-size: 16px; border-bottom: 1px solid #FFE3CC; padding-bottom: 8px;">
+                    Reservation Summary
+                  </h3>
+                  <table style="width: 100%; font-size: 14px; border-collapse: collapse;">
+                      <tr>
+                          <td style="padding: 6px 0; color: #777;">Booking Reference:</td>
+                          <td style="padding: 6px 0; text-align: right; font-weight: bold; color: #333;">#${values.reservationId.slice(-8).toUpperCase()}</td>
+                      </tr>
+                      <tr>
+                          <td style="padding: 6px 0; color: #777;">Property:</td>
+                          <td style="padding: 6px 0; text-align: right; font-weight: bold; color: #333;">${values.propertyName}</td>
+                      </tr>
+                      <tr>
+                          <td style="padding: 6px 0; color: #777;">Check-In:</td>
+                          <td style="padding: 6px 0; text-align: right; font-weight: bold; color: #333;">${values.checkInDate}</td>
+                      </tr>
+                      <tr>
+                          <td style="padding: 6px 0; color: #777;">Check-Out:</td>
+                          <td style="padding: 6px 0; text-align: right; font-weight: bold; color: #333;">${values.checkOutDate}</td>
+                      </tr>
+                      <tr style="border-top: 1px dashed #FFE3CC;">
+                          <td style="padding: 10px 0 0 0; font-weight: bold; color: #333;">Total Amount:</td>
+                          <td style="padding: 10px 0 0 0; text-align: right; font-weight: bold; font-size: 16px; color: #F1913D;">
+                              ${values.totalAmount.toLocaleString()} ${values.currency.toUpperCase()}
+                          </td>
+                      </tr>
+                  </table>
+              </div>
+
+              <div style="text-align: center; margin-top: 30px;">
+                  <p style="color: #777; font-size: 13px; line-height: 1.5;">
+                      If you have any questions or need to make adjustments, please contact our support team or reply directly to this email.
+                  </p>
+              </div>
+          </div>
+      </body>
+    `,
+  };
+  return data;
+};
+
 export const emailTemplate = {
   createAccount,
   resetPassword,
   lowBalanceWarning,
+  reservationStatusUpdate,
 };
