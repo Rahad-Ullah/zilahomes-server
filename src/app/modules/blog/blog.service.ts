@@ -3,7 +3,7 @@ import ApiError from '../../../errors/ApiError';
 import { IBlog } from './blog.interface';
 import { Blog } from './blog.model';
 import QueryBuilder from '../../builder/QueryBuilder';
-import unlinkFile from '../../../shared/unlinkFile';
+import deleteS3File from '../../../shared/deleteS3File';
 
 // ------------ create blog service ------------
 const createBlog = async (payload: IBlog): Promise<IBlog> => {
@@ -51,7 +51,7 @@ const updateBlog = async (id: string, payload: IBlog): Promise<IBlog> => {
     existingBlog.images.length > 0
   ) {
     existingBlog.images.forEach((image: string) => {
-      unlinkFile(image);
+      deleteS3File(image);
     });
   }
 

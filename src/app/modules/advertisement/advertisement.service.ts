@@ -2,7 +2,7 @@ import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
 import { IAdvertisement } from './advertisement.interface';
 import { Advertisement } from './advertisement.model';
-import unlinkFile from '../../../shared/unlinkFile';
+import deleteS3File from '../../../shared/deleteS3File';
 import QueryBuilder from '../../builder/QueryBuilder';
 import { AdvertisementStatus } from './advertisement.constants';
 
@@ -32,7 +32,7 @@ const updateAdvertisement = async (
 
   // unlink old image if new image is uploaded
   if (payload.image && isExist.image) {
-    unlinkFile(isExist.image);
+    deleteS3File(isExist.image);
   }
 
   return result;
@@ -50,7 +50,7 @@ const deleteAdvertisement = async (
 
   // unlink image
   if (isExist.image) {
-    unlinkFile(isExist.image);
+    deleteS3File(isExist.image);
   }
 
   const result = await Advertisement.findByIdAndDelete(id);

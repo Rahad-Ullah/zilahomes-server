@@ -1,22 +1,33 @@
 type IFolderName = 'image' | 'media' | 'doc';
 
-//single file
-export const getSingleFilePath = (files: any, folderName: IFolderName) => {
-  const fileField = files && files[folderName];
-  if (fileField && Array.isArray(fileField) && fileField.length > 0) {
-    return `/${folderName}/${fileField[0].filename}`;
+// Single file
+export const getSingleFilePath = (
+  files: any,
+  folderName: IFolderName
+): string | undefined => {
+  if (!files) return undefined;
+
+  // Convert/access safely regardless of object prototype
+  const fileList = (files as Record<string, any[]>)[folderName];
+
+  if (Array.isArray(fileList) && fileList.length > 0) {
+    return fileList[0].location || fileList[0].path;
   }
 
   return undefined;
 };
 
-//multiple files
-export const getMultipleFilesPath = (files: any, folderName: IFolderName) => {
-  const folderFiles = files && files[folderName];
-  if (folderFiles) {
-    if (Array.isArray(folderFiles)) {
-      return folderFiles.map((file: any) => `/${folderName}/${file.filename}`);
-    }
+// Multiple files
+export const getMultipleFilesPath = (
+  files: any,
+  folderName: IFolderName
+): string[] | undefined => {
+  if (!files) return undefined;
+
+  const fileList = (files as Record<string, any[]>)[folderName];
+
+  if (Array.isArray(fileList) && fileList.length > 0) {
+    return fileList.map((file: any) => file.location || file.path);
   }
 
   return undefined;

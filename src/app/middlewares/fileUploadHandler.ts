@@ -1,69 +1,57 @@
-import { NextFunction, Request, Response, RequestHandler } from 'express';
-import fs from 'fs';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { NextFunction, Request, RequestHandler, Response } from 'express';
 import { StatusCodes } from 'http-status-codes';
 import multer, { FileFilterCallback } from 'multer';
 import path from 'path';
 import ApiError from '../../errors/ApiError';
+import config from '../../config';
+import s3Client from '../../config/aws-s3';
+import crypto from 'crypto';
 
-const fileUploadHandler = (): RequestHandler => {
-  //create upload folder
-  const baseUploadDir = path.join(process.cwd(), 'uploads');
-  if (!fs.existsSync(baseUploadDir)) {
-    fs.mkdirSync(baseUploadDir);
-  }
+/**
+ * Helper function to upload a single file buffer to AWS S3
+ */
+const uploadToS3 = async (
+  file: Express.Multer.File,
+  folder: string,
+): Promise<string> => {
+  const fileExt = path.extname(file.originalname);
 
-  //folder create for different file
-  const createDir = (dirPath: string) => {
-    if (!fs.existsSync(dirPath)) {
-      fs.mkdirSync(dirPath);
-    }
-  };
+  // Clean up special characters and spaces for URL safety
+  const cleanName = file.originalname
+    .replace(fileExt, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '-')
+    .replace(/-+/g, '-');
 
-  //create filename
-  const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-      let uploadDir: string;
-      switch (file.fieldname) {
-        case 'image':
-          uploadDir = path.join(baseUploadDir, 'image');
-          break;
-        case 'media':
-          uploadDir = path.join(baseUploadDir, 'media');
-          break;
-        case 'doc':
-          uploadDir = path.join(baseUploadDir, 'doc');
-          break;
-        default:
-          return cb(
-            new ApiError(
-              StatusCodes.BAD_REQUEST,
-              'File field is not supported',
-            ),
-            '',
-          );
-      }
-      createDir(uploadDir);
-      cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-      const fileExt = path.extname(file.originalname);
-      const fileName =
-        file.originalname
-          .replace(fileExt, '')
-          .toLowerCase()
-          .split(' ')
-          .join('-') +
-        '-' +
-        Date.now();
-      cb(null, fileName + fileExt);
-    },
+  // Combine timestamp + 8 random hex characters
+  const uniqueId = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+  // Result: image/my-photo-1710000000000-a4f2c9e1.png
+  const s3Key = `${folder}/${cleanName}-${uniqueId}${fileExt}`;
+
+  const command = new PutObjectCommand({
+    Bucket: config.aws.bucketName,
+    Key: s3Key,
+    Body: file.buffer,
+    ContentType: file.mimetype,
   });
 
-  //file filter
+  await s3Client.send(command);
+
+  // Return the Cloudflare Custom Domain URL
+  return `https://media.zilahomes.com/${s3Key}`;
+};
+
+const fileUploadHandler = (): RequestHandler => {
+  // 2. Use Memory Storage instead of Disk Storage
+  const storage = multer.memoryStorage();
+
+  // 3. File Filter Strategy
   const fileFilter = (
     req: Request,
     file: Express.Multer.File,
-    cb: FileFilterCallback
+    cb: FileFilterCallback,
   ) => {
     if (file.fieldname === 'image') {
       if (['image/jpeg', 'image/png', 'image/jpg'].includes(file.mimetype)) {
@@ -72,8 +60,8 @@ const fileUploadHandler = (): RequestHandler => {
         cb(
           new ApiError(
             StatusCodes.BAD_REQUEST,
-            'Only .jpeg, .png, .jpg file supported'
-          )
+            'Only .jpeg, .png, .jpg file supported',
+          ),
         );
       }
     } else if (file.fieldname === 'media') {
@@ -83,8 +71,8 @@ const fileUploadHandler = (): RequestHandler => {
         cb(
           new ApiError(
             StatusCodes.BAD_REQUEST,
-            'Only .mp4, .mp3, file supported'
-          )
+            'Only .mp4, .mp3, file supported',
+          ),
         );
       }
     } else if (file.fieldname === 'doc') {
@@ -94,24 +82,30 @@ const fileUploadHandler = (): RequestHandler => {
         cb(new ApiError(StatusCodes.BAD_REQUEST, 'Only pdf supported'));
       }
     } else {
-      cb(new ApiError(StatusCodes.BAD_REQUEST, 'This file is not supported'));
+      cb(
+        new ApiError(
+          StatusCodes.BAD_REQUEST,
+          'This file field is not supported',
+        ),
+      );
     }
   };
 
   const upload = multer({
     storage: storage,
     fileFilter: fileFilter as any,
+    limits: {
+      fileSize: 10 * 1024 * 1024, // Optional: set max individual file size limit (e.g., 10MB)
+    },
   }).fields([
     { name: 'image', maxCount: 5 },
     { name: 'media', maxCount: 3 },
     { name: 'doc', maxCount: 3 },
   ]);
 
-  // wrap Multer upload in a proper Express RequestHandler
   return (req: Request, res: Response, next: NextFunction) => {
-    upload(req as any, res as any, err => {
+    upload(req as any, res as any, async err => {
       if (err) {
-        // 1. If it's a native Multer Error (e.g. limit exceeded, unexpected field)
         if (err instanceof multer.MulterError) {
           if (err.code === 'LIMIT_UNEXPECTED_FILE') {
             return next(
@@ -126,7 +120,6 @@ const fileUploadHandler = (): RequestHandler => {
               new ApiError(StatusCodes.BAD_REQUEST, `File size is too large.`),
             );
           }
-          // Fallback for other Multer errors (LIMIT_FILE_COUNT, LIMIT_FIELD_KEY, etc.)
           return next(
             new ApiError(
               StatusCodes.BAD_REQUEST,
@@ -135,12 +128,10 @@ const fileUploadHandler = (): RequestHandler => {
           );
         }
 
-        // 2. If it's your custom ApiError thrown from fileFilter or destination
         if (err instanceof ApiError) {
           return next(err);
         }
 
-        // 3. Any other unexpected generic error
         return next(
           new ApiError(
             StatusCodes.BAD_REQUEST,
@@ -149,9 +140,41 @@ const fileUploadHandler = (): RequestHandler => {
         );
       }
 
-      // --- AUTO-PARSING LOGIC FOR ZOD VALIDATION ---
+      // 4. Upload Memory Buffers to AWS S3 & attach URLs to request
+      try {
+        const filesMap = req.files as {
+          [fieldname: string]: Express.Multer.File[];
+        };
+
+        if (filesMap) {
+          const uploadPromises: Promise<void>[] = [];
+
+          for (const fieldname in filesMap) {
+            const files = filesMap[fieldname];
+
+            files.forEach(file => {
+              const promise = uploadToS3(file, fieldname).then(s3Url => {
+                // Attach location/path to the file object for controller access
+                (file as any).location = s3Url;
+                (file as any).path = s3Url;
+              });
+              uploadPromises.push(promise);
+            });
+          }
+
+          await Promise.all(uploadPromises);
+        }
+      } catch (s3Err: any) {
+        return next(
+          new ApiError(
+            StatusCodes.INTERNAL_SERVER_ERROR,
+            `S3 Upload failed: ${s3Err.message}`,
+          ),
+        );
+      }
+
+      // 5. Auto-parsing logic for Body (Zod validation)
       if (req.body) {
-        // Keys that should absolutely remain strings even if they look like numbers
         const stringBlacklist = [
           'postalcode',
           'zipcode',
@@ -166,7 +189,6 @@ const fileUploadHandler = (): RequestHandler => {
             const lowerKey = currentKey.toLowerCase();
 
             try {
-              // 1. Parse JSON Strings (Arrays or Objects)
               if (
                 (trimmedValue.startsWith('[') && trimmedValue.endsWith(']')) ||
                 (trimmedValue.startsWith('{') && trimmedValue.endsWith('}'))
@@ -174,14 +196,11 @@ const fileUploadHandler = (): RequestHandler => {
                 return deepParse(JSON.parse(trimmedValue), currentKey);
               }
 
-              // 2. Parse Booleans
               if (trimmedValue === 'true' || trimmedValue === 'false') {
                 return JSON.parse(trimmedValue);
               }
 
-              // 3. Parse Numbers (with safeguards)
               if (trimmedValue !== '' && !isNaN(Number(trimmedValue))) {
-                // Safeguard A: Is this key explicitly blacklisted to stay a string?
                 if (
                   stringBlacklist.some(blacklisted =>
                     lowerKey.includes(blacklisted),
@@ -190,7 +209,6 @@ const fileUploadHandler = (): RequestHandler => {
                   return trimmedValue;
                 }
 
-                // Safeguard B: Does it have leading zeros? (e.g., "00123" -> should stay a string)
                 if (
                   trimmedValue.length > 1 &&
                   trimmedValue.startsWith('0') &&
@@ -207,16 +225,14 @@ const fileUploadHandler = (): RequestHandler => {
             return trimmedValue;
           }
 
-          // If it's an array, map over elements (keep passing the parent key name context down)
           if (Array.isArray(obj)) {
             return obj.map(item => deepParse(item, currentKey));
           }
 
-          // If it's an object, iterate through keys
           if (obj !== null && typeof obj === 'object') {
             for (const key in obj) {
               if (Object.prototype.hasOwnProperty.call(obj, key)) {
-                obj[key] = deepParse(obj[key], key); // 👈 Passing the actual key name here
+                obj[key] = deepParse(obj[key], key);
               }
             }
             return obj;

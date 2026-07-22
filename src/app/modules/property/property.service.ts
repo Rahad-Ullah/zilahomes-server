@@ -2,7 +2,7 @@ import { StatusCodes } from 'http-status-codes';
 import ApiError from '../../../errors/ApiError';
 import { IProperty } from './property.interface';
 import { Property } from './property.model';
-import unlinkFile from '../../../shared/unlinkFile';
+import deleteS3File from '../../../shared/deleteS3File';
 import { IListing } from '../listing/listing.interface';
 import mongoose from 'mongoose';
 import { Listing } from '../listing/listing.model';
@@ -21,15 +21,21 @@ const createAccommodation = async (payload: IProperty): Promise<IProperty> => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Host not found');
   }
   if (host.verification?.status !== VerificationStatus.Verified) {
-    throw new ApiError(StatusCodes.UNAUTHORIZED, 'Please verify your kyc identity first');
+    throw new ApiError(
+      StatusCodes.UNAUTHORIZED,
+      'Please verify your kyc identity first',
+    );
   }
-  
+
   const result = await Property.create(payload);
   return result;
 };
 
 // ------------ update accommodation -------------
-const updateAccommodation = async (id: string, payload: IProperty): Promise<IProperty | null> => {
+const updateAccommodation = async (
+  id: string,
+  payload: IProperty,
+): Promise<IProperty | null> => {
   const existingProperty = await Property.findById(id);
   if (!existingProperty) {
     throw new ApiError(StatusCodes.NOT_FOUND, 'Property not found');
@@ -45,11 +51,11 @@ const updateAccommodation = async (id: string, payload: IProperty): Promise<IPro
       existingProperty.images?.length > 0
     ) {
       existingProperty.images.forEach((image: string) => {
-        unlinkFile(image);
+        deleteS3File(image);
       });
     }
     if (payload.videoUrl && existingProperty.videoUrl) {
-      unlinkFile(existingProperty.videoUrl);
+      deleteS3File(existingProperty.videoUrl);
     }
   }
 
@@ -96,30 +102,41 @@ const createListing = async (payload: IProperty & IListing) => {
 };
 
 // ------------- update listing --------------
-const updateListing = async (propertyId: string, payload: IProperty & IListing) => {
+const updateListing = async (
+  propertyId: string,
+  payload: IProperty & IListing,
+) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
     // update property
-    const property = await Property.findByIdAndUpdate(propertyId, payload, { session });
+    const property = await Property.findByIdAndUpdate(propertyId, payload, {
+      session,
+    });
     if (!property) {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
     }
 
     // update listing
-    const listing = await Listing.findByIdAndUpdate(property.listing, payload, { session });
+    const listing = await Listing.findByIdAndUpdate(property.listing, payload, {
+      session,
+    });
     if (!listing) {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Listing not found');
     }
 
     // unlink old images and video if new images and video are uploaded
-    if (payload.images && payload.images.length > 0 && property.images?.length > 0) {
+    if (
+      payload.images &&
+      payload.images.length > 0 &&
+      property.images?.length > 0
+    ) {
       property.images.forEach((image: string) => {
-        unlinkFile(image);
+        deleteS3File(image);
       });
     }
     if (payload.videoUrl && property.videoUrl) {
-      unlinkFile(property.videoUrl);
+      deleteS3File(property.videoUrl);
     }
 
     await session.commitTransaction();

@@ -3,7 +3,7 @@ import { JwtPayload } from 'jsonwebtoken';
 import ApiError from '../../../errors/ApiError';
 import { emailHelper } from '../../../helpers/emailHelper';
 import { emailTemplate } from '../../../shared/emailTemplate';
-import unlinkFile from '../../../shared/unlinkFile';
+import deleteS3File from '../../../shared/deleteS3File';
 import generateOTP from '../../../utils/generateOTP';
 import { IUser } from './user.interface';
 import { User } from './user.model';
@@ -16,12 +16,14 @@ import { Wallet } from '../wallet/wallet.model';
 
 const createUserToDB = async (payload: Partial<IUser>) => {
   const session = await mongoose.startSession();
-  
+
   try {
     session.startTransaction();
 
     // Check if user exists
-    const isExistUser = await User.exists({ email: payload.email }).session(session);
+    const isExistUser = await User.exists({ email: payload.email }).session(
+      session,
+    );
     if (isExistUser) {
       throw new ApiError(StatusCodes.BAD_REQUEST, 'Email already exists!');
     }
@@ -34,7 +36,9 @@ const createUserToDB = async (payload: Partial<IUser>) => {
 
     // Create wallet for host
     if (createdUser.role === UserRole.Host) {
-      const [wallet] = await Wallet.create([{ user: createdUser._id }], { session });
+      const [wallet] = await Wallet.create([{ user: createdUser._id }], {
+        session,
+      });
       if (!wallet) {
         throw new ApiError(StatusCodes.BAD_REQUEST, 'Failed to create wallet');
       }
@@ -47,26 +51,27 @@ const createUserToDB = async (payload: Partial<IUser>) => {
       otp: otp,
       email: createdUser.email!,
     };
-    
+
     const createAccountTemplate = emailTemplate.createAccount(values);
-    await emailHelper.sendEmail(createAccountTemplate); 
+    await emailHelper.sendEmail(createAccountTemplate);
 
     // Save OTP to DB
     const authentication = {
       oneTimeCode: otp,
       expireAt: new Date(Date.now() + 5 * 60 * 1000), // 5 min
     };
-    
+
     await User.findOneAndUpdate(
       { _id: createdUser._id },
       { $set: { authentication } },
-      { session, new: true }
+      { session, new: true },
     );
 
     await session.commitTransaction();
-    
-    return { message: 'Account created successfully. Please verify your email.' };
 
+    return {
+      message: 'Account created successfully. Please verify your email.',
+    };
   } catch (error) {
     await session.abortTransaction();
     throw error;
@@ -121,7 +126,7 @@ const updateProfileToDB = async (
 
   //unlink file here
   if (payload.image && isExistUser.image) {
-    unlinkFile(isExistUser.image);
+    deleteS3File(isExistUser.image);
   }
 
   const updateDoc = await User.findOneAndUpdate({ _id: id }, payload, {
@@ -168,7 +173,7 @@ const updateKycToDB = async (
     existingUser.verification.documents.length > 0
   ) {
     existingUser.verification.documents.forEach((doc: string) => {
-      unlinkFile(doc);
+      deleteS3File(doc);
     });
   }
 

@@ -42,4 +42,10 @@ export default {
     public_key: process.env.CHAPA_PUBLIC_KEY,
     webhook_secret: process.env.CHAPA_WEBHOOK_SECRET,
   },
+  aws: {
+    region: process.env.AWS_REGION,
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+    bucketName: process.env.S3_BUCKET_NAME,
+  },
 };
