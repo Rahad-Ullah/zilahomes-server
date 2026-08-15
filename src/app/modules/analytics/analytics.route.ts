@@ -15,4 +15,11 @@ router.get(
   AnalyticsController.getHostOverview,
 );
 
+// get customer overview
+router.get(
+  '/overview/customer',
+  auth(UserRole.Customer),
+  AnalyticsController.getCustomerOverview,
+);
+
 export const analyticsRoutes = router;

@@ -28,7 +28,20 @@ const getHostOverview = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// -------------- get customer overview --------------
+const getCustomerOverview = catchAsync(async (req: Request, res: Response) => {
+  const result = await AnalyticsServices.getCustomerOverview(req.user.id);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Customer overview fetched successfully',
+    data: result,
+  });
+});
+
 export const AnalyticsController = {
   getAdminOverview,
   getHostOverview,
+  getCustomerOverview,
 };

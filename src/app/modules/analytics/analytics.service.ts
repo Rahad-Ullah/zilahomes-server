@@ -225,7 +225,57 @@ const getHostOverview = async (userId: string) => {
   };
 };
 
+// --------------- get customer overview ---------------
+const getCustomerOverview = async (userId: string) => {
+  const customerObjectId = new Types.ObjectId(userId);
+
+  const [totalReservations, transactionMetrics, totalReviews] =
+    await Promise.all([
+      // Total reservations created by this customer
+      Reservation.countDocuments({
+        customer: customerObjectId,
+        isDeleted: false,
+      }),
+
+      // Total transactions and total paid amount by this customer
+      Transaction.aggregate([
+        {
+          $match: {
+            user: customerObjectId,
+            isPaid: true,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalTransactions: { $sum: 1 },
+            totalPaidAmount: { $sum: '$amount' },
+          },
+        },
+      ]),
+
+      // Total reviews submitted by this customer
+      Review.countDocuments({
+        customer: customerObjectId,
+        isDeleted: false,
+      }),
+    ]);
+
+  const transactionData = transactionMetrics[0] || {
+    totalTransactions: 0,
+    totalPaidAmount: 0,
+  };
+
+  return {
+    totalReservations,
+    totalTransactions: transactionData.totalTransactions,
+    totalPaidAmount: transactionData.totalPaidAmount,
+    totalReviews,
+  };
+};
+
 export const AnalyticsServices = {
   getAdminOverview,
   getHostOverview,
+  getCustomerOverview,
 };
