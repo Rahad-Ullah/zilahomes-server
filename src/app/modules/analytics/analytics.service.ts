@@ -1,6 +1,7 @@
 import { User } from '../user/user.model';
 import { Property } from '../property/property.model';
 import { Reservation } from '../reservation/reservation.model';
+import { Transaction } from '../transaction/transaction.model';
 
 // -------------- get admin overview --------------
 const getAdminOverview = async (query: Record<string, unknown>) => {
@@ -11,14 +12,16 @@ const getAdminOverview = async (query: Record<string, unknown>) => {
     userDistribution,
     totalProperties,
     totalReservations,
-    totalRevenueResult,
+    totalReservationResult,
     dbRevenueGrowth,
+    totalRevenueResult,
   ] = await Promise.all([
-    User.countDocuments(),
+    User.countDocuments({ role: { $ne: 'super_admin' }, isDeleted: false }),
     User.aggregate([
       {
         $match: {
           role: { $ne: 'super_admin' },
+          isDeleted: false,
         },
       },
       {
@@ -28,11 +31,16 @@ const getAdminOverview = async (query: Record<string, unknown>) => {
         },
       },
     ]),
-    Property.countDocuments(),
-    Reservation.countDocuments(),
+    Property.countDocuments({ isDeleted: false }),
+    Reservation.countDocuments({ isDeleted: false }),
     Reservation.aggregate([
       { $match: { status: 'completed' } },
-      { $group: { _id: null, totalRevenue: { $sum: '$pricing.total' } } },
+      {
+        $group: {
+          _id: null,
+          totalReservationAmount: { $sum: '$pricing.total' },
+        },
+      },
     ]),
     Reservation.aggregate([
       {
@@ -48,6 +56,29 @@ const getAdminOverview = async (query: Record<string, unknown>) => {
         $group: {
           _id: { $month: '$createdAt' },
           revenue: { $sum: '$pricing.total' },
+        },
+      },
+    ]),
+    // Aggregate platform fees, gateway fees, and calculate net revenue directly
+    Transaction.aggregate([
+      {
+        $match: { isPaid: true },
+      },
+      {
+        $group: {
+          _id: null,
+          totalPlatformFees: { $sum: '$platformFee' },
+          totalGatewayFees: { $sum: '$gatewayFee' }, // adjust field name if it differs (e.g., '$gatewayCharge')
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          totalPlatformFees: 1,
+          totalGatewayFees: 1,
+          totalNetRevenue: {
+            $subtract: ['$totalPlatformFees', '$totalGatewayFees'],
+          },
         },
       },
     ]),
@@ -87,7 +118,11 @@ const getAdminOverview = async (query: Record<string, unknown>) => {
     userDistribution,
     totalProperties,
     totalReservations,
-    totalRevenue: totalRevenueResult[0]?.totalRevenue || 0,
+    totalReservationAmount:
+      totalReservationResult[0]?.totalReservationAmount || 0,
+    totalPlatformFees: totalRevenueResult[0]?.totalPlatformFees || 0,
+    totalGatewayFees: totalRevenueResult[0]?.totalGatewayFees || 0,
+    totalRevenue: totalRevenueResult[0]?.totalNetRevenue || 0,
     revenueGrowth,
   };
 };
