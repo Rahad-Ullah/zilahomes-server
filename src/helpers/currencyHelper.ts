@@ -52,7 +52,10 @@ const fetchRates = (() => {
  * @param {string} baseCurrency - The currency code to convert from (default: 'USD')
  * @returns {Promise<number>} The exchange rate
  */
-async function getExchangeRate(targetCurrency: string, baseCurrency = 'USD') {
+async function getExchangeRate(
+  targetCurrency: string,
+  baseCurrency = 'USD',
+): Promise<number> {
   const target = targetCurrency.toUpperCase();
   const rates = await fetchRates(baseCurrency);
 

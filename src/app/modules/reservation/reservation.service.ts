@@ -84,11 +84,13 @@ const createReservation = async (
   let paymentSession;
   if (payload.currency.toUpperCase() === 'ETB') {
     // handle ethiopian payment
+    const exchangeRateETB = await CurrencyHelper.getExchangeRate('ETB');
+    const amountETB = total * exchangeRateETB;
     paymentSession = await TransactionServices.createChapaCheckoutSession(
       customer,
       {
-        amount: total,
-        currency: 'USD',
+        amount: amountETB,
+        currency: 'ETB',
         reference: {
           type: TransactionReferenceType.Reservation,
           id: reservation._id.toString(),
