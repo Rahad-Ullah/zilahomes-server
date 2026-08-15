@@ -16,6 +16,19 @@ const getAdminOverview = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// -------------- get host overview --------------
+const getHostOverview = catchAsync(async (req: Request, res: Response) => {
+  const result = await AnalyticsServices.getHostOverview(req.user.id);
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Host overview fetched successfully',
+    data: result,
+  });
+});
+
 export const AnalyticsController = {
   getAdminOverview,
+  getHostOverview,
 };

@@ -2,6 +2,9 @@ import { User } from '../user/user.model';
 import { Property } from '../property/property.model';
 import { Reservation } from '../reservation/reservation.model';
 import { Transaction } from '../transaction/transaction.model';
+import { Types } from 'mongoose';
+import { TransactionReferenceType } from '../transaction/transaction.constants';
+import { Review } from '../review/review.model';
 
 // -------------- get admin overview --------------
 const getAdminOverview = async (query: Record<string, unknown>) => {
@@ -127,6 +130,102 @@ const getAdminOverview = async (query: Record<string, unknown>) => {
   };
 };
 
+// --------------- get host overview ---------------
+const getHostOverview = async (userId: string) => {
+  const hostObjectId = new Types.ObjectId(userId);
+
+  // 1. Get all active property IDs owned by this host
+  const hostProperties = await Property.find(
+    { provider: hostObjectId, isDeleted: false },
+    { _id: 1 },
+  ).lean();
+
+  const propertyIds = hostProperties.map(p => p._id);
+
+  // If host has no properties, return early with zeroed metrics
+  if (propertyIds.length === 0) {
+    return {
+      totalProperties: 0,
+      totalReservations: 0,
+      totalReviews: 0,
+      averageRating: 0,
+      totalRevenue: 0,
+    };
+  }
+
+  // 2. Fetch overview metrics in parallel
+  const [totalProperties, totalReservations, reviewMetrics, revenueResult] =
+    await Promise.all([
+      // Count properties
+      Property.countDocuments({ provider: hostObjectId, isDeleted: false }),
+
+      // Total reservations under the host's properties
+      Reservation.countDocuments({
+        property: { $in: propertyIds },
+        isDeleted: false,
+      }),
+
+      // Review metrics: count and average rating for host's properties
+      Review.aggregate([
+        {
+          $match: {
+            property: { $in: propertyIds },
+            isDeleted: false,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalReviews: { $sum: 1 },
+            averageRating: { $avg: '$rating' },
+          },
+        },
+      ]),
+
+      // Revenue: Aggregate transactions linked to this host's reservations
+      Transaction.aggregate([
+        {
+          $match: {
+            'reference.type': TransactionReferenceType.Reservation,
+            isPaid: true,
+          },
+        },
+        {
+          $lookup: {
+            from: 'reservations',
+            localField: 'reference.id',
+            foreignField: '_id',
+            as: 'reservation',
+          },
+        },
+        { $unwind: '$reservation' },
+        {
+          $match: {
+            'reservation.property': { $in: propertyIds },
+            'reservation.isDeleted': false,
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            totalEarnings: { $sum: '$netAmount' },
+          },
+        },
+      ]),
+    ]);
+
+  const reviewData = reviewMetrics[0] || { totalReviews: 0, averageRating: 0 };
+
+  return {
+    totalProperties,
+    totalReservations,
+    totalReviews: reviewData.totalReviews,
+    averageRating: Number(reviewData.averageRating.toFixed(2)),
+    totalRevenue: revenueResult[0]?.totalEarnings || 0,
+  };
+};
+
 export const AnalyticsServices = {
   getAdminOverview,
+  getHostOverview,
 };
