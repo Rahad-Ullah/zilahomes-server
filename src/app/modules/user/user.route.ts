@@ -47,6 +47,14 @@ router.patch(
   UserController.updateStatus,
 );
 
+// delete my account
+router.delete(
+  '/me',
+  auth(),
+  validateRequest(UserValidation.deleteMyAccountZodSchema),
+  UserController.deleteMyAccount,
+);
+
 // delete user
 router.delete(
   '/:id',

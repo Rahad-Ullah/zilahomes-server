@@ -20,7 +20,9 @@ const createUserZodSchema = z.object({
       password: z
         .string({ required_error: 'Password is required' })
         .min(8, 'Password must be at least 8 characters long'),
-      phone: z.coerce.string({ required_error: 'Phone is required' }).optional(),
+      phone: z.coerce
+        .string({ required_error: 'Phone is required' })
+        .optional(),
       image: z.string().optional(),
     })
     .strict(),
@@ -53,31 +55,40 @@ const updateUserZodSchema = z.object({
     .strict(),
 });
 
-const updateStatusZodSchema = z
-  .object({
-    params: z.object({
+const updateStatusZodSchema = z.object({
+  params: z
+    .object({
       id: objectId('user id'),
-    }).strict(),
-    body: z.object({
+    })
+    .strict(),
+  body: z
+    .object({
       status: z.nativeEnum(UserStatus, {
         required_error: 'Status is required',
       }),
-    }).strict(),
-  })
+    })
+    .strict(),
+});
 
 // review kyc
-const reviewKycZodSchema = z
-  .object({
-    params: z.object({
+const reviewKycZodSchema = z.object({
+  params: z
+    .object({
       id: objectId('user id'),
-    }).strict(),
-    body: z.object({
-      status: z.enum([VerificationStatus.Verified, VerificationStatus.Rejected], {
-        required_error: 'Status is required',
-      }),
+    })
+    .strict(),
+  body: z
+    .object({
+      status: z.enum(
+        [VerificationStatus.Verified, VerificationStatus.Rejected],
+        {
+          required_error: 'Status is required',
+        },
+      ),
       reviewNotes: z.string().optional(),
-    }).strict(),
-  })
+    })
+    .strict(),
+});
 
 // delete user
 const deleteUserZodSchema = z.object({
@@ -88,10 +99,20 @@ const deleteUserZodSchema = z.object({
     .strict(),
 });
 
+// delete my account
+const deleteMyAccountZodSchema = z.object({
+  body: z
+    .object({
+      password: z.string({ required_error: 'Password is required' }),
+    })
+    .strict(),
+});
+
 export const UserValidation = {
   createUserZodSchema,
   updateUserZodSchema,
   updateStatusZodSchema,
   reviewKycZodSchema,
   deleteUserZodSchema,
+  deleteMyAccountZodSchema,
 };

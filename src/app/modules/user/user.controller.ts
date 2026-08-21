@@ -120,6 +120,21 @@ const deleteSingleUser = catchAsync(async (req: Request, res: Response) => {
   });
 });
 
+// delete my account
+const deleteMyAccount = catchAsync(async (req: Request, res: Response) => {
+  const result = await UserService.deleteMyAccountFromDB(
+    req.user.id,
+    req.body.password,
+  );
+
+  sendResponse(res, {
+    success: true,
+    statusCode: StatusCodes.OK,
+    message: 'Account deleted successfully',
+    data: result,
+  });
+});
+
 // get my kyc
 const getMyKyc = catchAsync(async (req: Request, res: Response) => {
   const result = await UserService.getKycByUserIdFromDB(req.user.id);
@@ -155,5 +170,6 @@ export const UserController = {
   reviewKyc,
   updateStatus,
   deleteSingleUser,
+  deleteMyAccount,
   getAllUsers,
 };

@@ -285,6 +285,29 @@ const deleteSingleUserFromDB = async (
   return result;
 };
 
+// ------------ delete my account ------------
+const deleteMyAccountFromDB = async (userId: string, password: string) => {
+  // check if user exist
+  const user = await User.findById(userId).select('+password');
+  if (!user) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, "User doesn't exist!");
+  }
+
+  // check password
+  const isPasswordMatched = await User.isMatchPassword(password, user.password);
+  if (!isPasswordMatched) {
+    throw new ApiError(StatusCodes.BAD_REQUEST, 'Incorrect password!');
+  }
+
+  const result = await User.findByIdAndUpdate(
+    userId,
+    { isDeleted: true },
+    { new: true },
+  );
+
+  return result;
+};
+
 // ------------ get kyc by user id ------------
 const getKycByUserIdFromDB = async (id: string): Promise<Partial<IUser>> => {
   const user = await User.findById(id).select('+verification');
@@ -326,5 +349,6 @@ export const UserService = {
   reviewKycToDB,
   updateStatusToDB,
   deleteSingleUserFromDB,
+  deleteMyAccountFromDB,
   getAllUsersFromDB,
 };
