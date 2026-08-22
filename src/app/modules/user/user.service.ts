@@ -294,16 +294,45 @@ const deleteMyAccountFromDB = async (userId: string, password: string) => {
   }
 
   // check password
-  const isPasswordMatched = await User.isMatchPassword(password, user.password);
+  const isPasswordMatched = User.isMatchPassword(password, user.password);
   if (!isPasswordMatched) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Incorrect password!');
   }
 
   const result = await User.findByIdAndUpdate(
     userId,
-    { isDeleted: true },
+    {
+      isDeleted: true,
+      status: UserStatus.Inactive,
+      email: `deleted.${user.uid}.${user.email}`,
+      image: '',
+      isVerified: false,
+      verification: {
+        status: VerificationStatus.Unverified,
+        documents: [],
+        submittedAt: null,
+        reviewNotes: '',
+        reviewedAt: null,
+        reviewedBy: null,
+      },
+    },
     { new: true },
   );
+
+  // delete file here
+  if (result) {
+    if (user?.image) {
+      deleteS3File(user.image);
+    }
+    if (
+      user?.verification?.documents &&
+      user.verification.documents.length > 0
+    ) {
+      user.verification.documents.forEach((doc: string) => {
+        deleteS3File(doc);
+      });
+    }
+  }
 
   return result;
 };
