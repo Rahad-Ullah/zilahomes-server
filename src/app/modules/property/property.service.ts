@@ -195,7 +195,11 @@ const updateStatus = async (
 
 // ------------- delete property by id --------------
 const deleteProperty = async (propertyId: string) => {
-  const property = await Property.findByIdAndUpdate(propertyId, { isDeleted: true }, { new: true });
+  const property = await Property.findByIdAndUpdate(
+    propertyId,
+    { isDeleted: true },
+    { new: true },
+  );
   if (!property) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
   }
@@ -209,9 +213,16 @@ const deleteMyProperty = async (propertyId: string, userId: string) => {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
   }
   if (property.provider.toString() !== userId) {
-    throw new ApiError(StatusCodes.FORBIDDEN, 'You are not authorized to delete this property');
+    throw new ApiError(
+      StatusCodes.FORBIDDEN,
+      'You are not authorized to delete this property',
+    );
   }
-  const result = await Property.findByIdAndUpdate(propertyId, { isDeleted: true }, { new: true });
+  const result = await Property.findByIdAndUpdate(
+    propertyId,
+    { isDeleted: true },
+    { new: true },
+  );
   if (!result) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
   }
@@ -219,15 +230,23 @@ const deleteMyProperty = async (propertyId: string, userId: string) => {
 };
 
 // ------------- get property by id --------------
-const getPropertyById = async (propertyId: string, query: Record<string, unknown>) => {
-  const property = await Property.findById(propertyId).populate('listing').lean();
+const getPropertyById = async (
+  propertyId: string,
+  query: Record<string, unknown>,
+) => {
+  const property = await Property.findById(propertyId)
+    .populate('listing')
+    .lean();
   if (!property) {
     throw new ApiError(StatusCodes.BAD_REQUEST, 'Property not found');
   }
 
   // attach wishlist status
   if (query.userId) {
-    const wishlist = await Wishlist.findOne({ property: propertyId, user: query.userId });
+    const wishlist = await Wishlist.findOne({
+      property: propertyId,
+      user: query.userId,
+    });
     (property as any).isWishlisted = !!wishlist;
   }
 
@@ -253,9 +272,9 @@ const getAllProperties = async (query: Record<string, unknown>) => {
       $geoWithin: {
         $centerSphere: [
           [longitude, latitude],
-          25 / 6378.1 // 25 km converted to radians
-        ]
-      }
+          25 / 6378.1, // 25 km converted to radians
+        ],
+      },
     };
   }
 
@@ -326,7 +345,9 @@ const getAllProperties = async (query: Record<string, unknown>) => {
   // 5. Attach wishlist status if userId is present
   if (query.userId) {
     const wishlist = await Wishlist.find({ user: query.userId }).lean();
-    const wishlistMap = new Map(wishlist.map((item: any) => [item.property.toString(), item]));
+    const wishlistMap = new Map(
+      wishlist.map((item: any) => [item.property.toString(), item]),
+    );
 
     data.forEach((property: any) => {
       property.isWishlisted = wishlistMap.has(property._id.toString());
@@ -342,12 +363,14 @@ const getTopCities = async () => {
     {
       $match: {
         isDeleted: false,
-        'address.country': 'Ethiopia',
       },
     },
     {
       $group: {
-        _id: '$address.city',
+        _id: {
+          city: '$address.city',
+          country: '$address.country',
+        },
         count: { $sum: 1 },
       },
     },
@@ -357,17 +380,20 @@ const getTopCities = async () => {
       },
     },
     {
-      $limit: 50,
+      $limit: 12,
+    },
+    {
+      $project: {
+        _id: 0,
+        city: '$_id.city',
+        country: '$_id.country',
+        count: 1,
+      },
     },
   ]);
-  return result
-    .filter((item: any) => item._id)
-    .map((item: any) => ({
-      city: item._id,
-      count: item.count,
-    }));
-};
 
+  return result;
+};
 
 export const PropertyServices = {
   createAccommodation,
